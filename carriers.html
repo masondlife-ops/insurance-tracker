@@ -139,6 +139,10 @@
   /* ---------- Category tabs ---------- */
   /* A second, quieter tab row: the hub nav above it is the primary one, so these
      read as a filter rather than as navigation. */
+  /* Tabs and the add button share one row: the button sits at the far end on a
+     wide screen and drops under the tabs when there is no room for both. */
+  .cat-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .cat-row .btn { flex: none; }
   .cat-tabs { display: inline-flex; gap: 4px; padding: 4px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; align-self: flex-start; max-width: 100%; flex-wrap: wrap; }
   .cat-tab { font: inherit; font-size: 14px; font-weight: 600; padding: 8px 15px; min-height: 40px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
   .cat-tab:hover { color: var(--text-primary); }
@@ -241,9 +245,10 @@
     </div>
   </div>
 
-  <div class="cat-tabs" id="catTabs" role="tablist" aria-label="Carrier type"></div>
-
-  <button class="btn" id="addToggle" style="align-self:flex-start">+ Add carrier</button>
+  <div class="cat-row">
+    <div class="cat-tabs" id="catTabs" role="tablist" aria-label="Carrier type"></div>
+    <button class="btn" id="addToggle">+ Add carrier</button>
+  </div>
   <div class="card" id="carrierCard" style="display:none">
     <h2 id="carrierFormTitle">Add a carrier</h2>
     <form id="carrierForm" class="form-grid">
