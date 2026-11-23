@@ -136,6 +136,16 @@
   .mini.open { color: var(--series-1); border-color: var(--series-1); text-decoration: none; }
   .empty { color: var(--text-muted); font-size: 14px; padding: 10px 0; }
 
+  /* ---------- Category tabs ---------- */
+  /* A second, quieter tab row: the hub nav above it is the primary one, so these
+     read as a filter rather than as navigation. */
+  .cat-tabs { display: inline-flex; gap: 4px; padding: 4px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; align-self: flex-start; max-width: 100%; flex-wrap: wrap; }
+  .cat-tab { font: inherit; font-size: 14px; font-weight: 600; padding: 8px 15px; min-height: 40px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .cat-tab:hover { color: var(--text-primary); }
+  .cat-tab[aria-selected="true"] { background: var(--series-1); color: #fff; }
+  .cat-tab .n { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+  .cat-tab[aria-selected="true"] .n { color: rgba(255,255,255,0.8); }
+
   /* ---------- Add / edit form ---------- */
   .form-grid { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
   .form-grid .field input { width: 160px; }
@@ -231,11 +241,20 @@
     </div>
   </div>
 
+  <div class="cat-tabs" id="catTabs" role="tablist" aria-label="Carrier type"></div>
+
   <button class="btn" id="addToggle" style="align-self:flex-start">+ Add carrier</button>
   <div class="card" id="carrierCard" style="display:none">
     <h2 id="carrierFormTitle">Add a carrier</h2>
     <form id="carrierForm" class="form-grid">
       <div class="field"><label for="c-name">Carrier</label><input type="text" id="c-name" required placeholder="Foresters"></div>
+      <div class="field"><label for="c-cat">Type</label>
+        <select id="c-cat">
+          <option value="life">Life</option>
+          <option value="health">Health</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
       <div class="field"><label for="c-url">Portal link</label><input type="text" id="c-url" class="wide" placeholder="https://…"></div>
       <div class="field"><label for="c-phone">Phone</label><input type="tel" id="c-phone" placeholder="(555) 555-5555"></div>
       <div class="field"><label for="c-producer">Producer #</label><input type="text" id="c-producer" placeholder=""></div>
@@ -267,6 +286,24 @@
   function $(id) { return document.getElementById(id); }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+
+  /* The three buckets, in tab order. Stored on each carrier as `cat`; anything
+     missing or unrecognised reads as Life, since every carrier on the board
+     before this existed was a life carrier. */
+  var CATS = [
+    { key: "life",   label: "Life" },
+    { key: "health", label: "Health" },
+    { key: "other",  label: "Other" }
+  ];
+  var CAT_KEY = "agentHub.carrierCat.v1";
+  var activeCat = "life";
+  try { var sv = localStorage.getItem(CAT_KEY); if (sv && CATS.some(function (c) { return c.key === sv; })) activeCat = sv; } catch (e) {}
+
+  function catOf(c) {
+    var k = c && c.cat;
+    return CATS.some(function (x) { return x.key === k; }) ? k : "life";
+  }
+  function inCat(c) { return catOf(c) === activeCat; }
 
   function seedState() { return { npn: "", carriers: [] }; }
   // fold any old "Agent ID" values into Producer # (Agent ID field was removed)
@@ -303,10 +340,22 @@
   /* ---------- render ---------- */
   var revealed = {}; // carrierId -> bool (password shown)
 
+  function renderTabs() {
+    $("catTabs").innerHTML = CATS.map(function (cat) {
+      var n = state.carriers.filter(function (c) { return catOf(c) === cat.key; }).length;
+      var on = cat.key === activeCat;
+      return '<button type="button" class="cat-tab" role="tab" data-cat="' + cat.key + '"' +
+        ' aria-selected="' + (on ? "true" : "false") + '" tabindex="' + (on ? "0" : "-1") + '">' +
+        esc(cat.label) + (n ? '<span class="n">' + n + "</span>" : "") + "</button>";
+    }).join("");
+  }
+
   function render() {
     $("npnInput").value = state.npn || "";
+    renderTabs();
     var grid = $("carriersGrid");
-    grid.innerHTML = state.carriers.map(function (c) {
+    var shown = state.carriers.filter(inCat);
+    grid.innerHTML = shown.map(function (c) {
       var rows = "";
       rows += credRow("Portal", c.url, c.id, "url");
       rows += credRow("Phone", c.phone, c.id, "tel");
@@ -321,8 +370,16 @@
           '<button class="btn icon" data-del="' + c.id + '" title="Delete">&#10005;</button>' +
         "</div></div>" + rows + "</div>";
     }).join("");
-    $("carriersEmpty").style.display = state.carriers.length ? "none" : "";
+    $("carriersEmpty").style.display = shown.length ? "none" : "";
+    $("carriersEmpty").textContent = state.carriers.length
+      ? "No " + catLabel(activeCat).toLowerCase() + " carriers yet — add one above."
+      : "No carriers yet — add your first one above.";
     ensureSortable();
+  }
+
+  function catLabel(key) {
+    var c = CATS.find(function (x) { return x.key === key; });
+    return c ? c.label : key;
   }
 
   /* ---------- drag to reorder ---------- */
@@ -332,8 +389,18 @@
     sortable = window.Sortable.create($("carriersGrid"), {
       animation: 150, handle: ".drag-handle",
       onEnd: function () {
+        // Only the active tab's cards are on screen, so reorder those within the
+        // slots they already occupy. Sorting the whole array by the visible
+        // order would fling every hidden carrier to the front.
         var ids = [].slice.call($("carriersGrid").querySelectorAll(".carrier-card")).map(function (el) { return el.getAttribute("data-id"); });
-        state.carriers.sort(function (a, b) { return ids.indexOf(a.id) - ids.indexOf(b.id); });
+        var slots = [], i;
+        for (i = 0; i < state.carriers.length; i++) if (inCat(state.carriers[i])) slots.push(i);
+        var moved = ids.map(function (id) {
+          return state.carriers.find(function (c) { return c.id === id; });
+        }).filter(Boolean);
+        if (moved.length === slots.length) {
+          for (i = 0; i < slots.length; i++) state.carriers[slots[i]] = moved[i];
+        }
         save(); render();
       }
     });
@@ -372,6 +439,8 @@
   function resetForm() {
     editingId = null;
     $("carrierForm").reset();
+    // A new carrier lands in whichever tab you are looking at.
+    $("c-cat").value = activeCat;
     $("c-password").type = "password"; $("c-pw-toggle").textContent = "Show";
     $("carrierFormTitle").textContent = "Add a carrier";
     $("carrierSubmit").textContent = "Add carrier";
@@ -385,6 +454,7 @@
     editingId = id;
     $("c-name").value = c.name || ""; $("c-url").value = c.url || ""; $("c-phone").value = c.phone || ""; $("c-producer").value = c.producer || "";
     $("c-username").value = c.username || ""; $("c-password").value = c.password || "";
+    $("c-cat").value = catOf(c);
     $("carrierFormTitle").textContent = "Edit — " + (c.name || "");
     $("carrierSubmit").textContent = "Save changes";
     showForm();
@@ -398,16 +468,40 @@
     ev.preventDefault();
     var rec = {
       id: editingId || uid(),
-      name: $("c-name").value.trim(), url: $("c-url").value.trim(), phone: $("c-phone").value.trim(),
+      name: $("c-name").value.trim(), cat: $("c-cat").value, url: $("c-url").value.trim(), phone: $("c-phone").value.trim(),
       producer: $("c-producer").value.trim(),
       username: $("c-username").value.trim(),
       password: $("c-password").value
     };
     if (editingId) { var i = state.carriers.findIndex(function (x) { return x.id === editingId; }); if (i >= 0) state.carriers[i] = rec; }
     else state.carriers.push(rec);
+    // Follow the carrier to its tab, so one filed under Health doesn't look
+    // like it failed to save.
+    setCat(rec.cat, true);
     save(); resetForm(); hideForm(); render();
   });
   $("carrierCancel").addEventListener("click", function () { resetForm(); hideForm(); });
+
+  /* ---------- category tabs ---------- */
+  function setCat(key, quiet) {
+    if (!CATS.some(function (c) { return c.key === key; })) return;
+    activeCat = key;
+    try { localStorage.setItem(CAT_KEY, key); } catch (e) {}
+    if (!quiet) render();
+  }
+  $("catTabs").addEventListener("click", function (ev) {
+    var b = ev.target.closest(".cat-tab");
+    if (b) setCat(b.getAttribute("data-cat"));
+  });
+  $("catTabs").addEventListener("keydown", function (ev) {
+    var d = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+    if (!d) return;
+    ev.preventDefault();
+    var i = CATS.findIndex(function (c) { return c.key === activeCat; });
+    setCat(CATS[(i + d + CATS.length) % CATS.length].key);
+    var next = $("catTabs").querySelector('[aria-selected="true"]');
+    if (next) next.focus();
+  });
 
   /* ---------- delegated clicks ---------- */
   document.addEventListener("click", function (ev) {
