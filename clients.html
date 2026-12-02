@@ -278,6 +278,19 @@
   .kv dd { margin: 0; overflow-wrap: anywhere; }
   .note-body { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); }
 
+  /* One policy, in full. Separated by a rule rather than nested cards, so a
+     client with six policies reads as one list instead of six boxes. */
+  .policy-block { padding: 14px 0; border-top: 1px solid var(--grid); }
+  .policy-block:first-of-type { padding-top: 0; border-top: none; }
+  .policy-block:last-of-type { padding-bottom: 0; }
+  .pb-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+  .pb-head b { font-size: 15px; }
+  .pb-head .spacer { margin-left: auto; }
+  .pb-sub { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+  .pb-notes { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--grid); }
+  .pb-notes > span { display: block; font-size: 12px; color: var(--text-muted);
+                     text-transform: uppercase; letter-spacing: .04em; margin-bottom: 3px; }
+
   /* A masked value is the resting state. Revealing is a deliberate act, and it
      times out on its own so a record left open on a desk stops showing an SSN. */
   .secret { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -494,7 +507,7 @@
 <script src="hub-contract.js"></script>
 <script src="policy-type.js?v=3"></script>
 <script src="hub-store.js?v=2"></script>
-<script src="clients.js?v=17"></script>
+<script src="clients.js?v=18"></script>
 <script src="hub-branding.js"></script>
 <script src="hub-prefs.js"></script>
 <script src="hub-settings.js"></script>

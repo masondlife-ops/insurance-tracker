@@ -272,10 +272,49 @@
   function rawRow(label, html) {
     return html ? "<dt>" + label + "</dt><dd>" + html + "</dd>" : "";
   }
+  /* Always on the record, even when blank. Hiding an empty one meant a profile
+     simply had no Medical notes heading at all, which reads as "this record
+     cannot hold that" rather than "nothing written yet". */
   function noteCard(title, body) {
-    if (!String(body || "").trim()) return "";
+    var text = String(body || "").trim();
     return '<div class="card"><h2>' + title + '</h2>' +
-           '<div class="note-body">' + esc(body) + "</div></div>";
+           (text
+             ? '<div class="note-body">' + esc(text) + "</div>"
+             : '<div class="empty">Nothing written yet. Use Edit client to add it.</div>') +
+           "</div>";
+  }
+
+  /* Everything the policy form stores, on the record itself. The old table
+     showed six of these fields and the rest -- face, monthly, commission, lead,
+     issued date, the policy's own notes -- could only be seen by reopening the
+     edit sheet. */
+  function policyBlock(d) {
+    var com = row("Commission", d.com == null ? "" : money(d.com) +
+      (d.comBalance ? "  (" + money(d.comBalance) + " balance to come)" : ""));
+    var kv =
+      row("Policy no.", d.policyNumber) +
+      row("Annual premium", d.ap == null ? "" : money(d.ap)) +
+      row("Target premium", d.target == null ? "" : money(d.target)) +
+      row("Face amount", d.face == null ? "" : money(d.face)) +
+      row("Monthly", d.monthly == null ? "" : money(d.monthly)) +
+      com +
+      row("Lead type", d.lead) +
+      row("Issued", d.issuedDate ? fmtDay(d.issuedDate) : "") +
+      (d.reqs ? "<dt>Requirements</dt><dd>Outstanding</dd>" : "");
+
+    return '<div class="policy-block">' +
+      '<div class="pb-head">' +
+        "<div><b>" + esc([d.carrier, d.policy].filter(Boolean).join(" · ") || "Policy") + "</b>" +
+        '<div class="pb-sub">' + fmtDay(d.date) + " · " + typeCell(d) + " · " +
+          esc(d.status || "—") + paidTick(d) + "</div></div>" +
+        '<div class="spacer"></div>' +
+        '<button type="button" class="btn secondary small" data-edit-deal="' + esc(d.id) + '">Edit</button>' +
+      "</div>" +
+      (kv ? '<dl class="kv">' + kv + "</dl>" : "") +
+      (String(d.notes || "").trim()
+        ? '<div class="pb-notes"><span>Notes</span><div class="note-body">' + esc(d.notes) + "</div></div>"
+        : "") +
+      "</div>";
   }
 
   function renderDetail() {
@@ -295,18 +334,7 @@
     var age = c.dob ? ageFrom(c.dob) : null;
 
     var policies = ds.length
-      ? '<div class="table-scroll"><table><thead><tr><th>Date</th><th>Carrier / product</th>' +
-        '<th>Type</th><th>Policy no.</th><th class="num">AP</th><th>Status</th><th></th></tr></thead><tbody>' +
-        ds.map(function (d) {
-          return '<tr><td>' + fmtDay(d.date) + "</td>" +
-            "<td>" + esc([d.carrier, d.policy].filter(Boolean).join(" · ") || "—") + "</td>" +
-            "<td>" + typeCell(d) + "</td>" +
-            "<td>" + esc(d.policyNumber || "—") + "</td>" +
-            '<td class="num">' + money(d.ap) + "</td>" +
-            "<td>" + esc(d.status || "—") + paidTick(d) + "</td>" +
-            '<td><button type="button" class="btn secondary small" data-edit-deal="' + esc(d.id) + '">Edit</button></td>' +
-            "</tr>";
-        }).join("") + "</tbody></table></div>"
+      ? ds.map(policyBlock).join("")
       : '<div class="empty">No policies yet. Use Add policy to log one.</div>';
 
     var beneficiaries = bens.length
