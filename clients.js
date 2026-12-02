@@ -726,10 +726,21 @@
   }
 
   function addDealFor(clientId) { openPolicySheet(null, clientId); }
+
+  /* Which client record a deal belongs to. A deal logged before the Clients
+     page linked the two -- or imported from CSV -- carries only the client's
+     name, so fall back to matching that name. Returns null when there is
+     genuinely no record for them, which editing must still allow. */
+  function ownerOf(d) {
+    if (!d) return null;
+    return clientById(d.clientId) || clientByName(d.client) || null;
+  }
+
   function editDeal(id) {
     var d = state().deals.find(function (x) { return x.id === id; });
     if (!d) return;
-    openPolicySheet(d, d.clientId);
+    var owner = ownerOf(d);
+    openPolicySheet(d, owner ? owner.id : null);
   }
 
   function wireDealSheet() {
@@ -829,7 +840,18 @@
 
       /* Policy only: the client already exists and is not being edited. */
       if (sheetMode === "policy") {
+        var existingDeal = dealEditingId
+          ? state().deals.find(function (x) { return x.id === dealEditingId; })
+          : null;
         var owner = dealClientId ? clientById(dealClientId) : null;
+        /* Editing a policy whose client record is missing used to be refused
+           outright, which locked you out of your own deals -- anything logged
+           before the two were linked, or imported, has no clientId. Keep the
+           name that is already on the deal and save it unlinked rather than
+           turning an edit into a dead end. */
+        if (!owner && existingDeal) {
+          owner = { id: existingDeal.clientId || null, name: existingDeal.client || "" };
+        }
         if (!owner) { alert("Open a client first, then add the policy to their record."); return; }
         var pol = readPolicy(owner);
         if (!pol) { alert("Fill in at least the carrier or the premium before saving this policy."); return; }
