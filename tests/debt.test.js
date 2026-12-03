@@ -139,5 +139,52 @@ t('paid off by a deal already written: owed 0', debt(cleared).totalDebt, 0);
 t('and nothing pending', debt(cleared).carriers[0].debtLater, 0);
 t('the deal that paid it netted the rest', debt(cleared).byId['pa:d'].net, 600);
 
+console.log('13. a statement balance sets the figure, it does not nudge it');
+// Mason's real case: app worked out 737.52, the MoO statement says 829.99.
+const stmt = [{ id: 's1', carrier: 'Mutual of Omaha', kind: 'balance',
+                amount: 829.99, date: '2026-12-03' }];
+t('balance becomes what the statement says', debt(real, stmt).totalDebt, 829.99);
+t('the pool agrees', debt(real, stmt).carriers[0].debt, 829.99);
+// It must work in both directions from one entry type.
+t('a lower statement figure also sets it',
+  debt(real, [{ id: 's2', carrier: 'Mutual of Omaha', kind: 'balance',
+                amount: 100, date: '2026-12-03' }]).totalDebt, 100);
+t('a statement of zero means clear',
+  debt(real, [{ id: 's3', carrier: 'Mutual of Omaha', kind: 'balance',
+                amount: 0, date: '2026-12-03' }]).totalDebt, 0);
+
+console.log('14. a statement is dated, so it only governs from that date on');
+// Set it in October, then let the November and December payments work off it.
+const octStmt = [{ id: 's4', carrier: 'Mutual of Omaha', kind: 'balance',
+                   amount: 830.02, date: '2026-10-01' }];
+t('two later payments come off the stated figure',
+  debt(real, octStmt).totalDebt, 737.52);
+t('and on the day itself it is the stated figure',
+  debt(real, octStmt, '2026-10-01').totalDebt, 830.02);
+
+console.log('15. a statement does not rewrite past commission');
+// The months keep what they actually paid -- a reconciliation is not a revision.
+const before = debt(real).settled.filter(e => e.type === 'commission' && e.ym === '2026-11');
+const after = debt(real, stmt).settled.filter(e => e.type === 'commission' && e.ym === '2026-11');
+t('November commission is untouched',
+  after.reduce((t2, e) => t2 + e.net, 0), before.reduce((t2, e) => t2 + e.net, 0));
+t('a balance entry is not counted as commission',
+  debt(real, stmt).settled.filter(e => e.type === 'commission' && e.id === 'adj:s1').length, 0);
+
+console.log('16. a statement on a carrier with no chargeback still shows up');
+const fresh = debt([{ id: 'd', carrier: 'Foresters', status: 'Issued', com: 400, issuedDate: '2026-11-01' }],
+  [{ id: 's5', carrier: 'Foresters', kind: 'balance', amount: 250, date: '2026-12-01' }]);
+t('the pool is listed', fresh.carriers.length, 1);
+t('and owes what the statement said', fresh.totalDebt, 250);
+
+console.log('17. a statement settles last on its own day');
+// The carrier wrote the figure knowing about that day's payment, so the
+// payment must not come off it a second time.
+t('the statement figure stands', HubDebt.forDeals(
+  [{ id: 'cb', carrier: 'A', status: 'Chargeback', com: 1000, issuedDate: '2026-09-01', cbDate: '2026-10-01' },
+   { id: 'p', carrier: 'A', status: 'Issued', com: 300, issuedDate: '2026-11-01' }],
+  [{ id: 's', carrier: 'A', kind: 'balance', amount: 500, date: '2026-11-01' }], NOW
+).totalDebt, 500);
+
 console.log('\n' + (fail ? fail + ' FAILING' : 'all pass'));
 process.exit(fail ? 1 : 0);

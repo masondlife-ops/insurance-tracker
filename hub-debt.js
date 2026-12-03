@@ -81,7 +81,10 @@
      is counted before the deal has to cover it. */
   function rank(e) {
     var t = typeOf(e);
-    return t === "charge" ? 0 : t === "credit" ? 1 : 2;
+    // A statement settles LAST on its day, because it is a statement of where
+    // the balance stood at the end of it. Anything else on that date is part
+    // of what the carrier was looking at when they wrote the figure down.
+    return t === "charge" ? 0 : t === "credit" ? 1 : t === "balance" ? 3 : 2;
   }
 
   function sortEvents(a, b) {
@@ -125,7 +128,10 @@
      ---------------------------------------------------------------------- */
   function build(events, asOf) {
     var list = (events || []).filter(function (e) {
-      return e && e.carrier && num(e.amount) != null && num(e.amount) !== 0;
+      if (!e || !e.carrier || num(e.amount) == null) return false;
+      // Zero is meaningless for a payment or a charge, but "the statement says
+      // you are clear" is the most useful statement there is.
+      return num(e.amount) !== 0 || typeOf(e) === "balance";
     }).slice().sort(sortEvents);
 
     var today = String(asOf || "").slice(0, 10) || isoToday();
@@ -142,7 +148,7 @@
         pools[k] = {
           carrier: k,
           label: String(e.carrier).trim(),   // first spelling seen wins, for display
-          debt: 0, debtNow: 0, debtLater: 0,
+          debt: 0, debtNow: 0, debtLater: 0, touched: false,
           charged: 0, written: 0, credited: 0, entries: []
         };
       }
@@ -180,6 +186,38 @@
                        carrier: p.label, type: "credit", amount: settledAmt, net: 0,
                        applied: settledAmt, dealId: e.dealId, payKind: e.payKind,
                        kind: e.kind || "manual" });
+        return;
+      }
+
+      /* The carrier's statement is the authority, so this does not add or
+         subtract -- it SETS the balance to what the statement says, at the
+         date of that statement. Stored as the target rather than as a delta,
+         because the balance either side of it is derived: a delta worked out
+         today would be wrong the moment a deal or a chargeback is edited,
+         whereas "on this date the carrier said it was X" stays true. */
+      if (kind === "balance") {
+        var target = Math.abs(amt);
+        var before = p.debt;
+        var delta = target - before;
+        p.debt = target;
+        p.touched = true;
+        if (delta < 0) {
+          p.written += -delta;
+          p.credited += -delta;
+          if (e.date <= today) applied += -delta; else appliedLater += -delta;
+        } else {
+          p.charged += delta;
+        }
+        p.entries.push({
+          type: "balance", id: e.id, date: e.date, kind: "statement",
+          label: e.label || "", amount: target, delta: delta, debtAfter: p.debt
+        });
+        byId[e.id] = { earned: 0, applied: 0, net: 0, carrier: p.label,
+                       target: target, delta: delta, debtAfter: p.debt };
+        settled.push({ id: e.id, date: e.date, ym: String(e.date || "").slice(0, 7),
+                       carrier: p.label, type: "balance", amount: target, net: 0,
+                       applied: 0, delta: delta, kind: "statement" });
+        mark(p, e);
         return;
       }
 
@@ -234,7 +272,7 @@
     });
 
     var carriers = Object.keys(pools).map(function (k) { return pools[k]; })
-      .filter(function (p) { return p.charged > 0 || p.credited > 0; })
+      .filter(function (p) { return p.charged > 0 || p.credited > 0 || p.touched; })
       .sort(function (a, b) { return b.debt - a.debt || b.charged - a.charged; });
 
     var totalDebt = cents(carriers.reduce(function (t, p) { return t + p.debt; }, 0));
@@ -359,16 +397,20 @@
     (list || []).forEach(function (a) {
       if (!a || !a.carrier) return;
       var amt = Math.abs(num(a.amount) || 0);
-      if (!amt) return;
+      // A statement that says the balance is zero is a real statement, so a
+      // balance entry of 0 has to survive. Every other kind of nothing does not.
+      if (!amt && a.kind !== "balance") return;
       out.push({
         id: "adj:" + (a.id || ""),
         date: String(a.date || "").slice(0, 10),
         carrier: a.carrier,
         amount: amt,
-        type: a.kind === "charge" ? "charge" : "credit",
+        type: a.kind === "balance" ? "balance"
+            : a.kind === "charge" ? "charge" : "credit",
         kind: "manual",
         label: a.note || (a.kind === "payment" ? "Paid out of pocket"
-             : a.kind === "charge" ? "Added by hand" : "Correction"),
+             : a.kind === "charge" ? "Added by hand"
+             : a.kind === "balance" ? "Statement balance" : "Correction"),
         adjKind: a.kind || "correction"
       });
     });
