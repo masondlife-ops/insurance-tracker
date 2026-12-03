@@ -110,6 +110,15 @@
   #acctEmail { display: none; }
   .mini { font: inherit; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--baseline); background: transparent; color: var(--text-secondary); cursor: pointer; }
   .mini:hover { color: var(--text-primary); }
+  .agency-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .agency-link { font-size: 14px; color: var(--text-muted); text-decoration: underline; cursor: pointer; }
+  .agency-link:hover { color: var(--text-secondary); }
+  .agency-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; background: var(--page);
+    border: 1px solid var(--baseline); border-radius: 999px; padding: 3px 6px 3px 12px; margin-right: 6px; }
+  .agency-chip .mini { padding: 2px 8px; }
+  .agency-note { font-size: 12.5px; color: var(--text-muted); margin-top: 10px; line-height: 1.5; }
+  #agencyCard input[type="text"] { font: inherit; font-size: 14px; color: var(--text-primary);
+    background: var(--page); border: 1px solid var(--baseline); border-radius: 8px; padding: 7px 9px; }
 
   .goal-track { height: 16px; background: var(--page); border: 1px solid var(--grid); border-radius: 999px; overflow: hidden; }
   .goal-fill { height: 100%; width: 100%; transform: scaleX(0); transform-origin: left center; background: var(--series-1); transition: transform .3s ease; }
@@ -222,9 +231,22 @@
     </div>
   </header>
 
-  <div class="card" id="noAgencyCard" style="display:none">
-    <h2>Not in an agency yet</h2>
-    
+  <!-- Agency membership. It lives here rather than in the PNL page's settings
+       because this is the page the agency IS -- and the card that used to sit
+       here said "Not in an agency yet" and offered no way to fix that. -->
+  <div class="card" id="agencyCard" style="display:none">
+    <div class="card-head"><h2 id="agencyHead">Your agencies</h2></div>
+    <div class="agency-row">
+      <span id="agencyList"></span>
+      <a id="agencyToggle" class="agency-link">Join an agency</a>
+      <span id="agencyJoin" style="display:none">
+        <input type="text" id="agencyCode" placeholder="Agency code" style="width:130px" aria-label="Agency code">
+        <input type="text" id="agencyMyName" placeholder="Your name" style="width:130px" aria-label="Your name on the leaderboard">
+        <button type="button" class="btn secondary small" id="agencyJoinBtn">Join</button>
+        <button type="button" class="btn secondary small" id="agencyCancelBtn">Cancel</button>
+      </span>
+    </div>
+    <div class="agency-note" id="agencyNote"></div>
   </div>
 
   <div id="boardView" style="display:none">
@@ -367,11 +389,9 @@
     return sb.rpc("agency_board", { p_agency_id: agencyId }).then(function (res) {
       board = (!res.error && res.data) ? res.data : null;
       if (!board) {
-        $("noAgencyCard").style.display = "";
         $("boardView").style.display = "none";
         $("monthNav").style.display = "none";
       } else {
-        $("noAgencyCard").style.display = "none";
         $("boardView").style.display = "";
         $("monthNav").style.display = "";
         try { localStorage.setItem(PICKED_KEY, agencyId); } catch (e) {}
@@ -383,6 +403,8 @@
   function loadBoard() {
     return sb.rpc("my_agencies").then(function (res) {
       myAgencies = (!res.error && res.data) ? res.data : [];
+      $("agencyCard").style.display = "";
+      renderAgencyRow();
       var picker = $("agencyPicker");
       if (myAgencies.length > 1) {
         var remembered = null;
@@ -398,7 +420,6 @@
       }
       picker.style.display = "none";
       if (!myAgencies.length) {
-        $("noAgencyCard").style.display = "";
         $("boardView").style.display = "none";
         $("monthNav").style.display = "none";
         return;
@@ -406,6 +427,78 @@
       return loadBoardFor(myAgencies[0].agency_id);
     });
   }
+  /* ---------- agency membership ----------
+
+     Moved off the PNL page's settings panel (2026-12-03): joining an agency is
+     what this page is for, and the card that used to sit here announced you
+     were in none without offering any way to join one.
+
+     `myAgencies` comes from the my_agencies RPC that loadBoard already calls,
+     so this needs no queries of its own -- role "owner" is your own agency and
+     has no Leave button, since leaving an agency you own is not a thing. */
+  var agencyExpanded = false;
+
+  function renderAgencyRow() {
+    var chips = myAgencies.map(function (a) {
+      if (a.role === "owner") {
+        return '<span class="agency-chip">' + esc(a.agency_name) + ' \u00b7 owner</span>';
+      }
+      return '<span class="agency-chip">' + esc(a.agency_name || "Agency") +
+        ' <button type="button" class="mini leave-one" data-id="' + esc(a.agency_id) +
+        '" data-name="' + esc(a.agency_name || "this agency") + '">Leave</button></span>';
+    });
+    var any = myAgencies.length > 0;
+    $("agencyHead").textContent = any ? "Your agencies" : "Not in an agency yet";
+    $("agencyList").innerHTML = chips.join(" ");
+    $("agencyToggle").textContent = any ? "Join another agency" : "Join an agency";
+    $("agencyToggle").style.display = agencyExpanded ? "none" : "";
+    $("agencyJoin").style.display = agencyExpanded ? "" : "none";
+    /* Only explained when there is nothing to show -- once you are in one, the
+       chips say it better than a sentence would. */
+    $("agencyNote").textContent = (any || agencyExpanded) ? ""
+      : "Your upline gives you the code. Joining publishes your production numbers to that agency's leaderboard \u2014 never your clients.";
+  }
+
+  $("agencyToggle").addEventListener("click", function () {
+    agencyExpanded = true; renderAgencyRow(); $("agencyCode").focus();
+  });
+  $("agencyCancelBtn").addEventListener("click", function () {
+    agencyExpanded = false; renderAgencyRow();
+  });
+
+  $("agencyJoinBtn").addEventListener("click", function () {
+    var code = $("agencyCode").value.trim(), nm = $("agencyMyName").value.trim();
+    if (!code) return;
+    var btn = this; btn.disabled = true;
+    sb.rpc("join_agency", { p_code: code, p_name: nm }).then(function (res) {
+      btn.disabled = false;
+      if (res.error) { alert(res.error.message || "Could not join that agency."); return; }
+      /* Every page greets by name from this pref, so it is set here as well as
+         published with the production numbers from the PNL page. */
+      if (nm && window.HubPrefs) HubPrefs.set("agentName", nm);
+      $("agencyCode").value = ""; $("agencyMyName").value = "";
+      agencyExpanded = false;
+      loadBoard();                 // re-reads membership and redraws the board
+    }, function () { btn.disabled = false; alert("Could not join that agency."); });
+  });
+
+  $("agencyList").addEventListener("click", function (ev) {
+    var btn = ev.target.closest && ev.target.closest(".leave-one");
+    if (!btn) return;
+    var id = btn.getAttribute("data-id"), name = btn.getAttribute("data-name");
+    if (!confirm("Leave " + name + "? Their owner will stop seeing your numbers. Any other agencies you're in are unaffected.")) return;
+    btn.disabled = true;
+    sb.rpc("leave_agency", { p_agency_id: id }).then(function (res) {
+      if (res.error) { btn.disabled = false; alert(res.error.message); return; }
+      /* Out of every agency: take the published numbers down with it, rather
+         than leaving a row behind that no owner can see but that still exists. */
+      var left = myAgencies.filter(function (a) { return a.agency_id !== id; });
+      var done = left.length ? Promise.resolve()
+        : sb.from("team_summary").delete().eq("user_id", user.id);
+      Promise.resolve(done).then(function () { loadBoard(); }, function () { loadBoard(); });
+    }, function () { btn.disabled = false; });
+  });
+
   $("agencyPicker").addEventListener("change", function () { loadBoardFor(this.value); });
 
   $("byIssued").addEventListener("click", function () {
@@ -471,7 +564,7 @@
     user = null; board = null;
     $("acctBox").classList.remove("show");
     $("boardView").style.display = "none";
-    $("noAgencyCard").style.display = "none";
+    $("agencyCard").style.display = "none";
     $("monthNav").style.display = "none";
     $("authGate").classList.add("show");
     setAuthMode("signin");

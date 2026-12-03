@@ -219,12 +219,8 @@
   .more-toggle .chev { font-size: 12px; color: var(--text-muted); }
   .more-panel { margin-top: 12px; padding-top: 14px; border-top: 1px dashed var(--grid); }
   .deal-actions { display: flex; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--grid); }
-  .agency-link { font-size: 14px; color: var(--text-muted); text-decoration: underline; cursor: pointer; }
   .mini { font: inherit; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--baseline); background: transparent; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
   .mini:hover { color: var(--text-primary); }
-  .agency-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; background: var(--page); border: 1px solid var(--baseline); border-radius: 999px; padding: 3px 6px 3px 12px; margin-right: 6px; }
-  .agency-chip .mini { padding: 2px 8px; }
-  .agency-link:hover { color: var(--text-secondary); }
   .com-row { display: flex; align-items: center; gap: 8px; }
   .com-note { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
   /* Warnings are full sentences, so let them wrap instead of overflowing the row. */
@@ -689,27 +685,16 @@
     </div>
   </div>
 
-  <!-- Contract level and agency membership are account settings. They used to
-       live inside the add-a-deal panel because that panel was always present;
-       now that deals are added from a client record, they sit here instead --
-       still hidden, still the same nodes the Settings panel adopts. -->
-    <div id="pnlSettingsHolder" hidden>
+  <!-- Contract level is an account setting, and this is the node the shared
+       Settings panel adopts. It stays hidden here; hub-contract.js moves it in.
+       (Agency membership used to sit beside it. That is on the Leaderboard
+       now, which is the page it belongs to.) -->
+  <div id="pnlSettingsHolder" hidden>
     <div class="settings-row" id="contractRow">
       <span>Your contract level:</span>
       <select id="contractLevel" style="width:auto" aria-label="Your contract level"><option value="">Set level…</option></select>
     </div>
-    <div class="settings-row" id="agencyRow">
-      <span id="agencyList"></span>
-      <a id="agencyToggle" class="agency-link">Join an agency</a>
-      <span id="agencyJoin" style="display:none">
-        <input type="text" id="agencyCode" placeholder="Agency code" style="width:130px" aria-label="Agency code">
-        <input type="text" id="agencyMyName" placeholder="Your name" style="width:130px" aria-label="Your name on the leaderboard">
-        <button type="button" class="btn secondary small" id="agencyJoinBtn">Join</button>
-        <button type="button" class="btn secondary small" id="agencyCancelBtn">Cancel</button>
-      </span>
-      <span id="agencyNote" style="display:none"></span>
-    </div>
-    </div>
+  </div>
 
 
 
@@ -2156,46 +2141,6 @@
     teamTimer = setTimeout(teamPublish, 1200);
   }
 
-  var agencyExpanded = false;
-  function renderAgencyRow() {
-    var any = inAnyAgency();
-    var chips = [];
-    if (ownedAgency) {
-      chips.push('<span class="agency-chip">' + esc(ownedAgency.agency_name) + ' · owner</span>');
-    }
-    memberships.forEach(function (m) {
-      chips.push('<span class="agency-chip">' + esc(m.agency_name || "Agency") +
-        (m.agent_name ? " · " + esc(m.agent_name) : "") +
-        ' <button type="button" class="mini leave-one" data-id="' + esc(m.agency_id) +
-        '" data-name="' + esc(m.agency_name || "this agency") + '">Leave</button></span>');
-    });
-    $("agencyList").innerHTML = chips.join(" ");
-    $("agencyToggle").textContent = any ? "Join another agency" : "Join an agency";
-    $("agencyToggle").style.display = agencyExpanded ? "none" : "";
-    $("agencyJoin").style.display = agencyExpanded ? "" : "none";
-    $("agencyNote").style.display = (any || agencyExpanded) ? "" : "none";
-    if (any) {
-      $("agencyNote").innerHTML = "";
-    } else if (agencyExpanded) {
-      $("agencyNote").innerHTML = "";
-    }
-  }
-  $("agencyToggle").addEventListener("click", function () { agencyExpanded = true; renderAgencyRow(); $("agencyCode").focus(); });
-  $("agencyCancelBtn").addEventListener("click", function () { agencyExpanded = false; renderAgencyRow(); });
-  $("agencyList").addEventListener("click", function (ev) {
-    var btn = ev.target.closest && ev.target.closest(".leave-one");
-    if (!btn) return;
-    var id = btn.getAttribute("data-id"), name = btn.getAttribute("data-name");
-    if (!confirm("Leave " + name + "? Their owner will stop seeing your numbers. Any other agencies you're in are unaffected.")) return;
-    btn.disabled = true;
-    sb.rpc("leave_agency", { p_agency_id: id }).then(function (res) {
-      if (res.error) { btn.disabled = false; alert(res.error.message); return; }
-      memberships = memberships.filter(function (m) { return m.agency_id !== id; });
-      renderAgencyRow();
-      if (!inAnyAgency()) sb.from(TEAM_TABLE).delete().eq("user_id", cloudUser.id).then(function () {});
-    });
-  });
-
   function loadMembership() {
     if (!cloudOn || !cloudUser) return Promise.resolve();
     return sb.from("agency_members").select("agency_id,agent_name,agency_name").eq("agent_id", cloudUser.id)
@@ -2205,7 +2150,7 @@
       })
       .then(function (r2) {
         ownedAgency = (r2 && !r2.error && r2.data) ? { agency_name: r2.data.name } : null;
-        if (!inAnyAgency()) { renderAgencyRow(); return; }
+        if (!inAnyAgency()) return;
         // keep whatever display name was already published, so republishing
         // (which happens on every deal/call) never silently erases it
         return sb.from(TEAM_TABLE).select("data").eq("user_id", cloudUser.id).maybeSingle().then(function (r3) {
@@ -2215,47 +2160,24 @@
           // Publish it so every page can greet by name -- this is the only page
           // that queries membership, and prefs already sync per account.
           if (lastKnownAgentName && window.HubPrefs) HubPrefs.set("agentName", lastKnownAgentName);
-          renderAgencyRow();
           teamPublish();
-        }, function () { renderAgencyRow(); teamPublish(); });
-      }, function () { renderAgencyRow(); });
+        }, function () { teamPublish(); });
+      });
   }
 
-  $("agencyJoinBtn").addEventListener("click", function () {
-    var code = $("agencyCode").value.trim(), nm = $("agencyMyName").value.trim();
-    if (!code) return;
-    var btn = this; btn.disabled = true;
-    sb.rpc("join_agency", { p_code: code, p_name: nm }).then(function (res) {
-      btn.disabled = false;
-      if (res.error) { alert(res.error.message || "Could not join that agency."); return; }
-      if (nm) {
-        lastKnownAgentName = nm;
-        if (window.HubPrefs) HubPrefs.set("agentName", nm);
-      }
-      $("agencyCode").value = ""; $("agencyMyName").value = "";
-      agencyExpanded = false;
-      loadMembership();
-    });
-  });
+  /* ---------- Data belongs in Settings ----------
 
-  /* ---------- contract level + agency belong in Settings ---------- */
+     Agency membership used to live here too. It is on the Leaderboard now,
+     which is the page it belongs to -- this page still reads membership, but
+     only to know whether to publish production numbers. */
   if (window.HubSettings) {
-    // These sections MOVE live nodes into the panel so the handlers already bound
-    // to them keep working. Hold the references here rather than re-querying by
-    // id on each render: the panel clears itself with innerHTML = "" every time
-    // it opens, which detaches these nodes from the document. A second open
-    // would then look them up and find nothing.
-    var contractRowEl = $("contractRow"), agencyRowEl = $("agencyRow");
+    // This section MOVES a live node into the panel so the handlers already
+    // bound to it keep working. Hold the reference here rather than re-querying
+    // by id on each render: the panel clears itself with innerHTML = "" every
+    // time it opens, which detaches the node from the document. A second open
+    // would then look it up and find nothing.
     var morePopEl = $("morePop");
 
-    HubSettings.register({
-      title: "Deals & PNL",
-      render: function (wrap) {
-        // Agency membership only -- contract level is its own shared section
-        // now, shown on every page instead of just this one.
-        wrap.appendChild(agencyRowEl);
-      }
-    });
     HubSettings.register({
       title: "Data",
       order: 80,
