@@ -57,7 +57,19 @@
   }
   function effectiveDate(d) { return d.issuedDate || d.date || ""; }
 
+  /* The two automatic follow-ups can be switched off. They suit an agent who
+     works a service calendar and are noise to one who doesn't, and with a big
+     book the packet reminders alone can bury the things actually typed in.
+     Off hides them; it deletes nothing, and anything already ticked, edited or
+     scheduled by hand is a saved record and stays either way. */
+  var AUTO_PREF = "autoFollowUps";
+  function autoOn() {
+    if (!window.HubPrefs) return true;
+    return HubPrefs.get(AUTO_PREF, true) !== false;
+  }
+
   function autoEvents() {
+    if (!autoOn()) return [];
     var out = [];
     (state().deals || []).forEach(function (d) {
       if (d.status === "Declined" || d.status === "Cancelled") return;
@@ -395,6 +407,24 @@
 
   function wire() {
     $("addEventBtn").addEventListener("click", function () { fill(null, null); openSheet(); });
+
+    /* Saved as a preference rather than per device, so the calendar looks the
+       same on the phone as on the laptop. */
+    var autoBox = $("autoFollowUps");
+    if (autoBox) {
+      autoBox.checked = autoOn();
+      autoBox.addEventListener("change", function () {
+        if (window.HubPrefs) HubPrefs.set(AUTO_PREF, autoBox.checked ? undefined : false);
+        render();
+      });
+      if (window.HubPrefs && HubPrefs.onChange) {
+        // another device flipped it
+        HubPrefs.onChange(function (key) {
+          if (key && key !== AUTO_PREF) return;
+          if (autoBox.checked !== autoOn()) { autoBox.checked = autoOn(); render(); }
+        });
+      }
+    }
     $("evClose").addEventListener("click", closeSheet);
     $("evScrim").addEventListener("click", closeSheet);
     document.addEventListener("keydown", function (ev) {

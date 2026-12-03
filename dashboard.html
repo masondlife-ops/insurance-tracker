@@ -159,6 +159,10 @@
              color: var(--text-secondary); font-size: 12px; }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .card-head h2 { margin-bottom: 0; }
+  .card-head .spacer { flex: 1 1 10px; }
+  .auto-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px;
+    color: var(--text-muted); cursor: pointer; white-space: nowrap; }
+  .auto-toggle input { width: 15px; height: 15px; cursor: pointer; }
   .empty { color: var(--text-muted); font-size: 14px; padding: 10px 0; }
   .row-actions { display: flex; gap: 6px; }
   .muted-cell { color: var(--text-muted); }
@@ -358,7 +362,6 @@
 
 <div class="wrap">
   <nav class="hub-tabs">
-    <a href="index.html" class="hub-tab">Activity</a>
     <a href="pnl.html" class="hub-tab">PNL</a>
     <a href="clients.html" class="hub-tab" id="bookTab">Clients</a>
     <a href="expenses.html" class="hub-tab" id="expTab">Expenses</a>
@@ -386,6 +389,12 @@
   <div class="card">
     <div class="card-head">
       <h2>Scheduled <span class="hint" id="dueCount"></span></h2>
+      <div class="spacer"></div>
+      <!-- The packet check-ins and yearly reviews the deals schedule for
+           themselves. Off hides them; nothing is deleted, and anything you
+           ticked or edited yourself is a saved record and stays. -->
+      <label class="auto-toggle"><input type="checkbox" id="autoFollowUps" checked>
+        <span>Automatic follow-ups</span></label>
       <button type="button" class="btn small" id="addEventBtn">+ Schedule something</button>
     </div>
     <div id="dueList"></div>
@@ -471,12 +480,12 @@
 
 <script src="policy-type.js?v=3"></script>
 <script src="hub-store.js?v=2"></script>
-<script src="dashboard.js?v=3"></script>
-<script src="hub-branding.js"></script>
+<script src="dashboard.js?v=4"></script>
+<script src="hub-branding.js?v=2"></script>
 <script src="hub-prefs.js"></script>
-<script src="hub-settings.js"></script>
+<script src="hub-settings.js?v=2"></script>
 <script src="hub-contract.js"></script>
 <script src="tabs-customize.js"></script>
-<script src="hub-shell.js?v=3"></script>
+<script src="hub-shell.js?v=4"></script>
 </body>
 </html>

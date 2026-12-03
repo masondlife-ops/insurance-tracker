@@ -62,14 +62,9 @@
     var eye = document.getElementById("hubBrandEyebrow");
     if (eye && eye.parentNode) eye.parentNode.removeChild(eye);
     var slot = document.querySelector("[data-brand-name]");
-    if (slot && pageTitle != null && !nameFromPrefs()) slot.textContent = pageTitle;
+    // Nothing overrides a page's own name any more, so it just goes back.
+    if (slot && pageTitle != null) slot.textContent = pageTitle;
     if (baseTitle !== null) document.title = baseTitle;
-  }
-
-  // A Hub name set in Settings still wins over the agency name.
-  function nameFromPrefs() {
-    try { return (global.HubPrefs && global.HubPrefs.get("brandName", null)) || null; }
-    catch (e) { return null; }
   }
 
   var API = {

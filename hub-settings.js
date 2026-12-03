@@ -117,19 +117,6 @@
     arow.appendChild(reset);
     wrap.appendChild(arow);
 
-    var nrow = el("div", "hs-row");
-    nrow.appendChild(el("label", null, "Hub name"));
-    var name = el("input", "hs-input grow");
-    name.type = "text";
-    name.placeholder = defaultBrandName();
-    name.value = global.HubPrefs.get("brandName", "");
-    name.oninput = function () {
-      global.HubPrefs.set("brandName", name.value.trim() || undefined);
-      applyBranding();
-    };
-    nrow.appendChild(name);
-    wrap.appendChild(nrow);
-
     body.appendChild(wrap);
   }
 
@@ -142,19 +129,16 @@
 
   /* ---------------- branding ---------------- */
 
-  // Each page's own heading (e.g. "Deals & PNL") is captured once, the first time
-  // applyBranding runs, and used as the un-set default -- so a page with no custom
-  // name keeps its own distinct heading instead of being overwritten with something
-  // generic. Only once a name is actually saved does every tab switch to showing it.
+  /* Each page's heading is its own name -- PNL, Clients, Expenses. It used to
+     be overwritable by a "Hub name" in Settings, which put the same word at the
+     top of every page and left you unable to tell them apart. That setting was
+     removed on 2026-12-03; the heading is captured once here and simply put
+     back, so nothing can rewrite it. */
   var originalBrandText = null;
   function captureOriginal() {
     if (originalBrandText !== null) return;
     var slot = document.querySelector("[data-brand-name]");
     originalBrandText = slot ? slot.textContent : "Agent Hub";
-  }
-  function defaultBrandName() {
-    captureOriginal();
-    return originalBrandText;
   }
   function defaultAccent() {
     return (global.HUB_BRAND && global.HUB_BRAND.accent) || "#2a78d6";
@@ -179,18 +163,8 @@
       document.documentElement.style.removeProperty("--series-1-soft");
     }
     captureOriginal();
-    var name = global.HubPrefs.get("brandName", null);
     var slot = document.querySelector("[data-brand-name]");
-    // When a logo is showing, the header has an eyebrow above the page title --
-    // the hub name belongs there, and the <h1> stays the page name. Without a
-    // logo there's nowhere else to put it, so it takes over the title as before.
-    var eyebrow = document.getElementById("hubBrandEyebrow");
-    if (eyebrow) {
-      if (name) eyebrow.textContent = name;
-      if (slot) slot.textContent = originalBrandText;
-    } else if (slot) {
-      slot.textContent = name || originalBrandText;
-    }
+    if (slot) slot.textContent = originalBrandText;
   }
 
   function hexToSoft(hex) {

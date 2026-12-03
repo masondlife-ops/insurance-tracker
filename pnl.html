@@ -290,8 +290,6 @@
   .hs-label { font-size: 12px; color: var(--text-muted); }
   .hs-value { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
 
-  /* ---------- Activity funnel ---------- */
-  .funnel { display: flex; align-items: stretch; gap: 2px; flex-wrap: wrap; }
   .f-stage { flex: 1; min-width: 58px; text-align: center; padding: 4px 2px; }
   .f-count { font-size: 22px; font-weight: 600; color: var(--series-1); font-variant-numeric: tabular-nums; }
   .f-name { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
@@ -537,7 +535,6 @@
 
 <div class="wrap">
   <nav class="hub-tabs">
-    <a href="index.html" class="hub-tab">Activity</a>
     <a href="pnl.html" class="hub-tab is-active" id="dealsTab">PNL</a>
     <a href="clients.html" class="hub-tab" id="bookTab">Clients</a>
     <a href="expenses.html" class="hub-tab" id="expTab">Expenses</a>
@@ -600,12 +597,6 @@
       <div id="c-pace"></div>
       <div class="pace-stats" id="paceStats"></div>
     </div>
-  </div>
-
-  <div class="card">
-    <div class="card-head"><h2>Activity funnel <span class="hint" id="funnelMonth"></span></h2></div>
-    <div class="funnel" id="funnel"></div>
-    <div class="funnel-note" id="funnelNote"></div>
   </div>
 
   <div class="card">
@@ -714,9 +705,9 @@
 <script src="hub-schedule.js?v=4"></script>
 <script src="hub-debt.js?v=6"></script>
 <script src="hub-persistency.js?v=4"></script>
-<script src="hub-branding.js"></script>
+<script src="hub-branding.js?v=2"></script>
 <script src="hub-prefs.js"></script>
-<script src="hub-settings.js"></script>
+<script src="hub-settings.js?v=2"></script>
 <script src="hub-contract.js"></script>
 <script>
 (function () {
@@ -939,7 +930,6 @@
     var leadSpend = sum(exps.filter(function (e) { return e.kind === "lead"; }), function (e) { return e.price; });
     var avgAP = deals.length ? submittedAP / deals.length : null;
 
-    var actv = activityMonth(currentMonth);
 
     /* Measured by premium rather than by policy count: "business that stays on
        the books" is a question about how much premium stayed, and one large
@@ -1034,7 +1024,6 @@
     safeRender("contractLevel", refreshContractLevel);
     safeRender("goal", renderGoal);
     safeRender("pace", renderPace);
-    safeRender("funnel", renderFunnel);
     safeRender("mix", renderMix);
     safeRender("debt", renderDebt);
     safeRender("coming", renderComing);
@@ -1165,50 +1154,6 @@
                run >= goal ? "good" : "", run >= goal ? "" : "short"));
   }
 
-  /* ---------- activity funnel ---------- */
-
-  function renderFunnel() {
-    var a = activityMonth(currentMonth);
-    var deals = monthDeals().length;
-    $("funnelMonth").textContent = shortMonth(currentMonth);
-
-    if (!a.hasData) {
-      $("funnel").innerHTML = "";
-      $("funnelNote").textContent =
-        "No calls logged for this month on the Activity page, so there is nothing to tie these deals back to.";
-      return;
-    }
-
-    var stages = [
-      { n: a.dials, label: "Dials" },
-      { n: a.pickups, label: "Contacts" },
-      { n: a.appointments, label: "Appointments" },
-      { n: a.presentations, label: "Presented" },
-      { n: deals, label: "Sold" }
-    ];
-    var html = "";
-    stages.forEach(function (st, i) {
-      if (i) {
-        var prev = stages[i - 1].n;
-        var rate = prev > 0 ? Math.round(st.n / prev * 100) + "%" : "—";
-        html += '<div class="f-conv">' + rate + "</div>";
-      }
-      html += '<div class="f-stage"><div class="f-count">' + st.n + "</div>" +
-              '<div class="f-name">' + st.label + "</div></div>";
-    });
-    $("funnel").innerHTML = html;
-
-    var com = monthCommission(currentMonth);
-    $("funnelNote").textContent = a.dials > 0
-      ? money(com / a.dials) + " earned per dial · " + (deals > 0 ? Math.round(a.dials / deals) + " dials per sale" : "no sales yet")
-      : "";
-  }
-
-  /* ---------- policy mix ---------- */
-
-  /* How the month's deals split by type of policy. Counts, because "ten IUL"
-     is the sentence an agent says; AP sits underneath for the ones where the
-     count flatters a small case. */
   function renderMix() {
     var deals = monthDeals();
     var by = {};
@@ -1487,7 +1432,11 @@
   }
   /* ---------- month analytics: goal, funnel, trend ---------- */
 
-  var activityBlob = null; // {entries, dials} pulled from the Activity tracker's cloud row
+  /* Pulled from the Activity tracker's cloud row. The Activity page itself is
+     gone (2026-12-03) and nothing on this page reads these numbers any more --
+     they are still published to the agency roll-up, so an owner keeps seeing
+     the call history that was logged while the page existed. */
+  var activityBlob = null;
 
   function dealsInMonth(ym) { return state.deals.filter(function (d) { return String(d.date || "").slice(0, 7) === ym; }); }
   function expensesInMonth(ym) { return state.expenses.filter(function (e) { return String(e.date || "").slice(0, 7) === ym; }); }
@@ -1545,39 +1494,6 @@
     save();
     updateGoalBar();
   });
-
-  /* funnel (activity → deals → dollars) */
-  /* Reads the Activity page's counts: a key per day, plus an optional key for
-     a month typed in one go, which is why both are summed. Falls back to the
-     old per-call rows so a month logged before the rewrite still charts. */
-  function activityMonth(ym) {
-    var b = activityBlob || {};
-    var counts = b.counts || {};
-    var tot = { dials: 0, contacts: 0, appointments: 0, presentations: 0 };
-    var found = false;
-    Object.keys(counts).forEach(function (k) {
-      if (k !== ym && !(k.length === 10 && k.slice(0, 7) === ym)) return;
-      found = true;
-      Object.keys(tot).forEach(function (f) { tot[f] += (+counts[k][f] || 0); });
-    });
-
-    if (!found) {
-      var dm = b.dials || {};
-      Object.keys(dm).forEach(function (k) { if (String(k).slice(0, 7) === ym) tot.dials += (+dm[k] || 0); });
-      var ents = (b.entries || []).filter(function (e) {
-        var d = new Date(e.ts);
-        return (d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0")) === ym;
-      });
-      var c = function (f) { return ents.filter(function (e) { return e[f]; }).length; };
-      tot.contacts = c("pickup");
-      tot.appointments = c("appointment");
-      tot.presentations = c("presentation");
-      found = tot.dials > 0 || ents.length > 0;
-    }
-
-    return { dials: tot.dials, pickups: tot.contacts, appointments: tot.appointments,
-             presentations: tot.presentations, hasData: found };
-  }
 
   /* Comp guide data lives in comp-guide.js (shared with the agency owner hub);
      pricing a deal is comp-calc.js, used by the Clients page's deal form. This
@@ -2462,6 +2378,6 @@
 </script>
 <!-- APP-END -->
 <script src="tabs-customize.js"></script>
-<script src="hub-shell.js?v=3"></script>
+<script src="hub-shell.js?v=4"></script>
 </body>
 </html>
