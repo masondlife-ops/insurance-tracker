@@ -837,6 +837,36 @@
      advance is nine months of it paid at once, as-earned is twelve monthly
      payments -- so the switch moves money between months rather than changing
      how much there is. */
+  /* Which day of the month the carrier pays. Blank means the issue day, which
+     is what the schedule assumed before this field existed -- so leaving it
+     empty changes nothing for any deal already on the board. */
+  function payDayValue() {
+    var v = num($("x-payday").value);
+    if (v == null) return null;
+    v = Math.round(v);
+    return (v >= 1 && v <= 31) ? v : null;
+  }
+
+  function ordinal(n) {
+    var s = ["th", "st", "nd", "rd"], v = n % 100;
+    return n + (s[(v - 20) % 10] || s[v] || s[0]);
+  }
+
+  function syncPayDayNote() {
+    var el = $("xPayDayNote");
+    if (!el) return;
+    var v = payDayValue();
+    if (v == null) {
+      var issue = ($("x-issued-date").value || $("x-date").value || "").slice(0, 10).split("-")[2];
+      el.textContent = issue
+        ? "blank = the " + ordinal(parseInt(issue, 10)) + ", from the issue date"
+        : "blank = the issue date's day";
+      return;
+    }
+    el.textContent = "monthly commission and back ends land on the " + ordinal(v) +
+      (v > 28 ? " — short months use the last day" : "");
+  }
+
   function isEarnedPay() { return $("x-payas").value === "earned"; }
 
   function syncPayAs() {
@@ -930,6 +960,7 @@
     $("x-payas").value = d && d.payAs === "earned" ? "earned" : "advance";
     $("x-com").value = d && d.com != null ? d.com : "";
     $("x-com-monthly").value = d && d.comMonthly != null ? d.comMonthly : "";
+    $("x-payday").value = d && d.payDay != null ? d.payDay : "";
     monthlyAutoFilled = false;
     $("x-status").value = d ? d.status || "Submitted" : "Submitted";
     $("x-lead").value = d ? d.lead || "" : "";
@@ -943,6 +974,7 @@
     refreshDealLists();
     syncTargetField();
     syncPayAs();
+    syncPayDayNote();
     syncChargebackFields();
     syncPolicyType();
     recalcCommission();
@@ -981,6 +1013,7 @@
       comBalance: earned ? null : balance,
       payAs: earned ? "earned" : "advance",
       comMonthly: earned ? num($("x-com-monthly").value) : null,
+      payDay: payDayValue(),
       status: $("x-status").value,
       lead: $("x-lead").value.trim(),
       issuedDate: $("x-issued-date").value,
@@ -1032,6 +1065,8 @@
     });
     // Typing a commission means you meant it; auto-fill stops overwriting it.
     $("x-com").addEventListener("input", function () { comAutoFilled = false; });
+    $("x-payday").addEventListener("input", syncPayDayNote);
+    $("x-issued-date").addEventListener("change", syncPayDayNote);
     $("x-com-monthly").addEventListener("input", function () {
       monthlyAutoFilled = false;
       recalcCommission();

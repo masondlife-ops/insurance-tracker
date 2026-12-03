@@ -186,5 +186,38 @@ t('the statement figure stands', HubDebt.forDeals(
   [{ id: 's', carrier: 'A', kind: 'balance', amount: 500, date: '2026-11-01' }], NOW
 ).totalDebt, 500);
 
+console.log('18. a deal pays on its own day of the month, not the issue day');
+const pd = { id: 'pe', carrier: 'Mutual of Omaha', status: 'Issued', payAs: 'earned',
+             comMonthly: 46.28, issuedDate: '2026-06-01', payDay: 7 };
+const dates = HubSchedule.payments(pd).map(p => p.date);
+t('first payment moves to the 7th', dates[0] === '2026-06-07' ? 1 : 0, 1);
+t('and so does every one after', dates[5] === '2026-11-07' ? 1 : 0, 1);
+t('still twelve of them', dates.length, 12);
+t('blank payDay keeps the old behaviour',
+  HubSchedule.payments(Object.assign({}, pd, { payDay: null }))[0].date === '2026-06-01' ? 1 : 0, 1);
+t('a nonsense payDay is ignored',
+  HubSchedule.payments(Object.assign({}, pd, { payDay: 99 }))[0].date === '2026-06-01' ? 1 : 0, 1);
+
+console.log('19. the 31st in a short month lands on the last day');
+const long = HubSchedule.payments({ id: 'x', status: 'Issued', payAs: 'earned',
+  comMonthly: 10, issuedDate: '2026-12-31', payDay: 31 }).map(p => p.date);
+t('February 2027 clamps to the 28th', long[2] === '2027-02-28' ? 1 : 0, 1);
+t('April clamps to the 30th', long[4] === '2027-04-30' ? 1 : 0, 1);
+
+console.log('20. the pay day changes what has been withheld today');
+// Mason's real case. Charged back 1 Oct; the policy pays on the 7th.
+const onSeventh = [
+  { id: 'cb', carrier: 'Mutual of Omaha', status: 'Chargeback', com: 876.27,
+    issuedDate: '2026-09-19', cbDate: '2026-10-01' },
+  Object.assign({}, pd)
+];
+t('by 3 Dec, two payments have been withheld (Oct 7, Nov 7)',
+  debt(onSeventh).applied, 92.56);
+t('so the balance today is higher than the 1st-of-month guess',
+  debt(onSeventh).totalDebt, 783.71);
+// The statement figure of 829.99 is one payment in -- i.e. dated before Nov 7.
+t('one payment in matches the statement',
+  debt(onSeventh, [], '2026-11-06').totalDebt, 829.99);
+
 console.log('\n' + (fail ? fail + ' FAILING' : 'all pass'));
 process.exit(fail ? 1 : 0);

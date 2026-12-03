@@ -94,6 +94,37 @@
   }
 
   /* ------------------------------------------------------------------------
+     Which day of the month the carrier actually pays.
+
+     The schedule used to assume payments land on the same day of the month the
+     policy issued, which is a guess: a policy issued on the 1st can pay on the
+     7th, and then every scheduled date is wrong by a week. Near a month
+     boundary that is not cosmetic -- it moves a payment into the wrong month,
+     and with a chargeback on the pool it changes how much has been withheld
+     today, which is the number you reconcile against a statement.
+
+     So the deal may carry its own payDay. Unset, it falls back to the issue
+     day, which is what every existing deal already assumed.
+     ---------------------------------------------------------------------- */
+  function payDayOf(d) {
+    var p = num(d && d.payDay);
+    if (p == null) return null;
+    p = Math.round(p);
+    return (p >= 1 && p <= 31) ? p : null;
+  }
+
+  /* Move a date to a given day of its own month, clamped to the month's
+     length -- the 31st in February is the 28th, same as the carrier's billing. */
+  function onDay(iso, day) {
+    var p = String(iso || "").split("-");
+    if (p.length !== 3) return iso;
+    var y = parseInt(p[0], 10), m = parseInt(p[1], 10);
+    if (!isFinite(y) || !isFinite(m)) return iso;
+    var last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return p[0] + "-" + p[1] + "-" + String(Math.min(day, last)).padStart(2, "0");
+  }
+
+  /* ------------------------------------------------------------------------
      payments(deal) -> every commission payment this policy produces.
 
        { id, date, ym, amount, kind, dealId }
@@ -121,11 +152,18 @@
     var id = d.id || "";
     var out = [];
     var m = monthly(d);
+    var pd = payDayOf(d);
+    // Every scheduled payment lands on the pay day; the advance does not,
+    // because it is paid when the policy issues rather than on a cycle.
+    function sched(n) {
+      var date = addMonths(start, n);
+      return (date && pd) ? onDay(date, pd) : date;
+    }
 
     if (isEarned(d)) {
       if (m > 0) {
         for (var i = 0; i < YEAR_MONTHS; i++) {
-          var date = addMonths(start, i);
+          var date = sched(i);
           if (!date) break;
           out.push({ id: "pe:" + id + ":" + i, dealId: id, date: date,
                      ym: date.slice(0, 7), amount: m, kind: "earned" });
@@ -139,7 +177,7 @@
       }
       if (m > 0) {
         for (var k = ADVANCE_MONTHS; k < YEAR_MONTHS; k++) {
-          var bd = addMonths(start, k);
+          var bd = sched(k);
           if (!bd) break;
           out.push({ id: "pb:" + id + ":" + k, dealId: id, date: bd,
                      ym: bd.slice(0, 7), amount: m, kind: "backend" });
@@ -160,7 +198,7 @@
       if (bal > 0) {
         var each = bal / ADVANCE_MONTHS;
         for (var b = 1; b <= ADVANCE_MONTHS; b++) {
-          var ld = addMonths(start, b);
+          var ld = sched(b);
           if (!ld) break;
           out.push({ id: "pl:" + id + ":" + b, dealId: id, date: ld,
                      ym: ld.slice(0, 7), amount: each, kind: "balance" });
@@ -195,6 +233,8 @@
     ADVANCE_MONTHS: ADVANCE_MONTHS,
     YEAR_MONTHS: YEAR_MONTHS,
     addMonths: addMonths,
+    onDay: onDay,
+    payDayOf: payDayOf,
     isEarned: isEarned,
     monthly: monthly,
     firstYear: firstYear,
