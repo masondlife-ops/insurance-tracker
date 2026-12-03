@@ -219,5 +219,34 @@ t('so the balance today is higher than the 1st-of-month guess',
 t('one payment in matches the statement',
   debt(onSeventh, [], '2026-11-06').totalDebt, 829.99);
 
+/* ---------------------------------------------------------------------------
+   The real one, reconciled against Mutual of Omaha's own statements.
+
+   Carrier figures: the debt first appears on the 27 October statement at its
+   full 876.24, so nothing had been withheld by then -- the 7 October payment
+   went out before the carrier posted the chargeback. The next statement reads
+   829.99, which is one monthly payment (46.25) off it.
+
+   The lesson is in the date: the policy lapsed in early October but the debt
+   starts on the 27th, when the carrier posted it. Dating it to the lapse would
+   wrongly eat the 7 October payment.
+   ------------------------------------------------------------------------- */
+console.log('21. the real MoO pool, against the carrier statements');
+const moo = [
+  { id: 'cb', carrier: 'Mutual of Omaha', status: 'Chargeback', com: 876.27,
+    cbAmount: 876.24, cbDate: '2026-10-27', issuedDate: '2026-09-19' },
+  { id: 'pe', carrier: 'Mutual of Omaha', status: 'Issued', payAs: 'earned',
+    comMonthly: 46.25, issuedDate: '2026-06-01', payDay: 7 }
+];
+t('27 Oct statement: the full amount, nothing withheld', debt(moo, [], '2026-10-27').totalDebt, 876.24);
+t('still full the day before the Nov payment', debt(moo, [], '2026-11-06').totalDebt, 876.24);
+t('after Nov 7: matches the current statement', debt(moo, [], '2026-12-03').totalDebt, 829.99);
+t('exactly one payment withheld so far', debt(moo, [], '2026-12-03').applied, 46.25);
+t('the typed carrier amount wins over the deal commission',
+  HubDebt.chargebackAmount(moo[0]), 876.24);
+// Dating it to the lapse instead would have eaten the 7 October payment.
+t('dating it to the lapse wrongly withholds an extra payment',
+  debt([Object.assign({}, moo[0], { cbDate: '2026-10-01' }), moo[1]], [], '2026-12-03').applied, 92.50);
+
 console.log('\n' + (fail ? fail + ' FAILING' : 'all pass'));
 process.exit(fail ? 1 : 0);

@@ -822,9 +822,9 @@
     var when = $("x-cb-date").value;
     if (when < todayStr()) {
       el.textContent = "adds " + money(amt) + " of debt" + (carrier ? " with " + carrier : "") +
-        " dated " + when + " — back-dated, so it comes out of " + (carrier || "carrier") +
-        " commissions you have already counted since then. Use today's date if the" +
-        " carrier hasn't taken it yet.";
+        " dated " + when + " — back-dated, so every " + (carrier || "carrier") +
+        " payment since then comes off it. Use the date the debt first showed on a" +
+        " statement; a policy often lapses weeks before the carrier posts it.";
       el.className = "com-note";
       return;
     }
