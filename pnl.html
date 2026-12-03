@@ -385,7 +385,6 @@
   .debt-row .dc { font-weight: 600; min-width: 130px; }
   .debt-row .dv { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--danger); }
   .debt-row .dv.clear { color: var(--good); }
-  .debt-row .dsub { font-size: 12px; color: var(--text-muted); }
   .debt-row .spacer { flex: 1 1 40px; }
 
   .debt-total { font-size: 13px; color: var(--text-secondary); margin-top: 12px; line-height: 1.45; }
@@ -673,7 +672,6 @@
     </form>
 
     <div id="debtRows"></div>
-    <div class="debt-total" id="debtNote"></div>
   </div>
 
   <!-- What is already booked to arrive: back ends from policies written months
@@ -1380,9 +1378,8 @@
     if (!card || !window.HubDebt) return;
     var res = HubDebt.forDeals(state.deals, state.debtAdj, todayStr());
 
-    // The card stays even with nothing in it, because it is now the only way
-    // in to the adjust form -- but it says so in one line rather than sitting
-    // there as an empty panel.
+    // The card stays even with nothing in it, because it is the only way in
+    // to the adjust form.
     refreshDebtCarriers();
 
     var outstanding = res.carriers.filter(function (p) { return p.debt > 0.005; });
@@ -1392,47 +1389,20 @@
 
     $("debtRows").innerHTML = res.carriers.length
       ? res.carriers.map(function (p) {
+          /* Figure only. What the balance means -- that it comes off the next
+             cheque, that future payments are already set to clear it -- used
+             to be spelled out under each row; Mason asked for the numbers
+             without the commentary. p.debtLater still carries that detail if
+             it is ever wanted back. */
           var owed = p.debt > 0.005;
-          /* Three states, not two. A balance already paid off and a balance
-             that future payments are going to pay off are not the same thing,
-             and calling both of them "settled in full" is what let a live
-             balance read as clear. */
-          var sub;
-          if (owed) {
-            sub = "comes off your next " + esc(p.label) + " commission";
-            if (p.debtLater > 0.005) {
-              sub += " · " + money(p.debtLater) + " of it from payments already booked";
-            }
-          } else if (p.debtLater > 0.005) {
-            sub = money(p.charged) + " charged back · cleared by payments since";
-          } else {
-            sub = (p.charged > 0 ? money(p.charged) + " charged back · " : "") + "settled in full";
-          }
           return '<div class="debt-row">' +
             '<div class="dc">' + esc(p.label) + "</div>" +
             '<div class="dv' + (owed ? "" : " clear") + '">' +
               (owed ? money(p.debt) + " owed" : "clear") + "</div>" +
             '<div class="spacer"></div>' +
-            '<div class="dsub">' + sub + "</div>" +
           "</div>" + adjList(p.label);
         }).join("")
-      : '<div class="debt-empty">No carrier debt. Mark a policy as charged back, or use Adjust to enter a balance by hand.</div>';
-
-    var parts = [];
-    if (outstanding.length) {
-      parts.push("Commission you write with " +
-        outstanding.map(function (p) { return esc(p.label); }).join(" or ") +
-        " pays out only above what is owed, and counts here for what it pays.");
-    }
-    if (res.applied > 0.005) parts.push(money(res.applied) + " has been taken off so far.");
-    // Said plainly, because it is the difference between a balance that is
-    // gone and one that merely has a plan for going.
-    if (res.appliedLater > 0.005) {
-      parts.push("A further " + money(res.appliedLater) +
-        " is set to come off back ends and monthly payments already booked \u2014 " +
-        "those months will pay out lower.");
-    }
-    $("debtNote").innerHTML = parts.join(" ");
+      : '<div class="debt-empty">No carrier debt.</div>';
   }
 
   /* ---------- what is already booked to arrive ----------
