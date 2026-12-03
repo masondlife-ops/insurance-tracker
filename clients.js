@@ -748,7 +748,13 @@
       // that was already on the record with no date is settled history --
       // filling a date in for it would quietly create a debt that the carrier
       // collected months ago, just because the record was opened.
-      $("x-cb-date").value = $("x-issued-date").value || $("x-date").value || todayStr();
+      //
+      // TODAY, never the issue date. This date is when the debt starts, not
+      // when the policy was written. Defaulting it back to issue put the
+      // charge months in the past, where it ate commissions that had already
+      // been paid -- which cleared the debt to zero and revised those months
+      // down, the one thing a chargeback must never do.
+      $("x-cb-date").value = todayStr();
     }
     syncChargebackNote();
   }
@@ -768,6 +774,21 @@
     var amt = typed != null ? Math.abs(typed) : com;
     var carrier = $("x-carrier").value.trim();
     if (!amt) { el.textContent = "no debt — nothing to write off"; el.className = "com-note"; return; }
+
+    // A date in the past is a real thing to want -- a chargeback you are only
+    // entering now but that the carrier took weeks ago -- so it is allowed.
+    // But it reaches back: every commission from this carrier since then gets
+    // eaten, and those months drop. Say so plainly rather than letting the
+    // debt quietly come out at zero.
+    var when = $("x-cb-date").value;
+    if (when < todayStr()) {
+      el.textContent = "adds " + money(amt) + " of debt" + (carrier ? " with " + carrier : "") +
+        " dated " + when + " — back-dated, so it comes out of " + (carrier || "carrier") +
+        " commissions you have already counted since then. Use today's date if the" +
+        " carrier hasn't taken it yet.";
+      el.className = "com-note";
+      return;
+    }
     el.textContent = "adds " + money(amt) + " of debt" + (carrier ? " with " + carrier : "") +
       " · comes off your next " + (carrier || "carrier") + " commission";
     el.className = "com-note";
