@@ -340,8 +340,10 @@
     var cb = "";
     if (d.status === "Chargeback" && window.HubDebt) {
       var amt = HubDebt.chargebackAmount(d);
-      cb = row("Charged back", (d.cbDate ? fmtDay(d.cbDate) + " · " : "") +
-               money(amt) + " of debt with " + (d.carrier || "the carrier"));
+      cb = HubDebt.isLive(d)
+        ? row("Charged back", fmtDay(d.cbDate) + " · " + money(amt) +
+              " of debt with " + (d.carrier || "the carrier"))
+        : row("Charged back", "settled — no debt tracked");
     }
 
     var kv =
@@ -701,6 +703,8 @@
      note has to say what the debt does -- a number in a box called "amount
      charged back" doesn't tell you the carrier is about to withhold it from
      your next deal. */
+  var cbWasUndated = false;   // arrived as a chargeback with no date: settled history
+
   function syncChargebackFields() {
     var on = $("x-status").value === "Chargeback";
     var df = $("xCbDateField"), af = $("xCbAmountField");
@@ -708,7 +712,11 @@
     df.hidden = !on;
     af.hidden = !on;
     if (!on) { $("x-cb-date").value = ""; $("x-cb-amount").value = ""; }
-    else if (!$("x-cb-date").value) {
+    else if (!$("x-cb-date").value && !cbWasUndated) {
+      // Auto-fill only when this is becoming a chargeback now. A chargeback
+      // that was already on the record with no date is settled history --
+      // filling a date in for it would quietly create a debt that the carrier
+      // collected months ago, just because the record was opened.
       $("x-cb-date").value = $("x-issued-date").value || $("x-date").value || todayStr();
     }
     syncChargebackNote();
@@ -717,6 +725,13 @@
   function syncChargebackNote() {
     var el = $("xCbNote");
     if (!el || $("x-status").value !== "Chargeback") { if (el) el.textContent = ""; return; }
+    // No date means no debt -- say so, rather than leaving him to infer it from
+    // a figure that never appears on the debt card.
+    if (!$("x-cb-date").value) {
+      el.textContent = "no date — treated as settled, adds no debt. Put a date in to start tracking it.";
+      el.className = "com-note";
+      return;
+    }
     var typed = num($("x-cb-amount").value);
     var com = num($("x-com").value) || 0;
     var amt = typed != null ? Math.abs(typed) : com;
@@ -764,6 +779,7 @@
 
   function fillDealForm(d, clientId) {
     dealEditingId = d ? d.id : null;
+    cbWasUndated = !!(d && d.status === "Chargeback" && !d.cbDate);
     dealClientId = clientId || (d && d.clientId) || null;
     comAutoFilled = false;
     pendingFull = d ? (num(d.com) || 0) + (num(d.comBalance) || 0) || null : null;
@@ -881,6 +897,12 @@
     $("x-type").addEventListener("change", function () { typeAutoFilled = "locked"; });
     $("x-status").addEventListener("change", syncChargebackFields);
     $("x-cb-amount").addEventListener("input", syncChargebackNote);
+    // Typing a date is what makes an old chargeback live; from then on the
+    // field behaves normally.
+    $("x-cb-date").addEventListener("change", function () {
+      if (this.value) cbWasUndated = false;
+      syncChargebackNote();
+    });
     $("x-carrier").addEventListener("input", syncChargebackNote);
 
     $("dealDelete").addEventListener("click", function () {

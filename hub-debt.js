@@ -161,6 +161,23 @@
   }
 
   /* ------------------------------------------------------------------------
+     Does this chargeback still owe anything?
+
+     Only if it carries a chargeback date. That field came into existence with
+     this module, so every chargeback marked before it is, by definition,
+     undated -- and those are settled history: the carrier recovered them out
+     of checks that were cashed long ago. Creating debt from them now would
+     take the same money twice.
+
+     This is why the form never fills a date in on a chargeback that already
+     had none. Typing one is a deliberate act, and it is what makes a
+     chargeback live.
+     ---------------------------------------------------------------------- */
+  function isLive(d) {
+    return !!(d && d.status === "Chargeback" && String(d.cbDate || "").trim());
+  }
+
+  /* ------------------------------------------------------------------------
      fromDeals(deals) -> events for your own book.
 
      Issued deals earn. Charged-back deals create debt and earn nothing -- the
@@ -173,6 +190,7 @@
       if (!d || !d.carrier) return;
 
       if (d.status === "Chargeback") {
+        if (!isLive(d)) return;                 // settled before this existed
         var cb = chargebackAmount(d);
         if (cb > 0) {
           out.push({
@@ -209,6 +227,7 @@
     forDeals: forDeals,
     chargebackAmount: chargebackAmount,
     chargebackDate: chargebackDate,
+    isLive: isLive,
     dealEventId: dealEventId,
     chargebackEventId: chargebackEventId,
     normCarrier: normCarrier
