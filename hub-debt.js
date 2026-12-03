@@ -105,6 +105,7 @@
 
     var pools = {};          // normalised carrier -> pool
     var byId = {};
+    var settled = [];        // every event with what it actually paid, in order
     var applied = 0;
 
     function pool(e) {
@@ -129,17 +130,21 @@
         // is almost always a typo or a double entry, so the excess is reported
         // rather than quietly turned into a carrier that owes you money.
         var pay = Math.abs(amt);
-        var settled = Math.min(p.debt, pay);
-        p.debt -= settled;
-        p.written += settled;
-        p.credited += settled;
-        applied += settled;
+        var settledAmt = Math.min(p.debt, pay);
+        p.debt -= settledAmt;
+        p.written += settledAmt;
+        p.credited += settledAmt;
+        applied += settledAmt;
         p.entries.push({
           type: "credit", id: e.id, date: e.date, kind: e.kind || "manual",
-          label: e.label || "", amount: settled, over: pay - settled, debtAfter: p.debt
+          label: e.label || "", amount: settledAmt, over: pay - settledAmt, debtAfter: p.debt
         });
-        byId[e.id] = { earned: 0, applied: settled, net: 0, over: pay - settled,
+        byId[e.id] = { earned: 0, applied: settledAmt, net: 0, over: pay - settledAmt,
                        carrier: p.label, debtAfter: p.debt };
+        settled.push({ id: e.id, date: e.date, ym: String(e.date || "").slice(0, 7),
+                       carrier: p.label, type: "credit", amount: settledAmt, net: 0,
+                       applied: settledAmt, dealId: e.dealId, payKind: e.payKind,
+                       kind: e.kind || "manual" });
         return;
       }
 
@@ -152,6 +157,9 @@
           label: e.label || "", amount: debt, debtAfter: p.debt
         });
         byId[e.id] = { earned: 0, applied: 0, net: 0, carrier: p.label, debtAfter: p.debt };
+        settled.push({ id: e.id, date: e.date, ym: String(e.date || "").slice(0, 7),
+                       carrier: p.label, type: "charge", amount: debt, net: 0, applied: 0,
+                       dealId: e.dealId, payKind: e.payKind, kind: e.kind || "personal" });
         return;
       }
 
@@ -170,6 +178,10 @@
         earned: amt, applied: use, net: amt - use,
         carrier: p.label, debtAfter: p.debt
       };
+      settled.push({ id: e.id, date: e.date, ym: String(e.date || "").slice(0, 7),
+                     carrier: p.label, type: "commission", amount: amt, net: amt - use,
+                     applied: use, dealId: e.dealId, payKind: e.payKind,
+                     kind: e.kind || "personal", label: e.label || "" });
     });
 
     var carriers = Object.keys(pools).map(function (k) { return pools[k]; })
@@ -178,7 +190,8 @@
 
     var totalDebt = carriers.reduce(function (t, p) { return t + p.debt; }, 0);
 
-    return { totalDebt: totalDebt, applied: applied, carriers: carriers, byId: byId };
+    return { totalDebt: totalDebt, applied: applied, carriers: carriers,
+             byId: byId, settled: settled };
   }
 
   /* ------------------------------------------------------------------------
@@ -229,24 +242,43 @@
     (deals || []).forEach(function (d) {
       if (!d || !d.carrier) return;
 
-      if (d.status === "Chargeback") {
-        if (!isLive(d)) return;                 // settled before this existed
+      /* Every payment the policy produces, not one lump at issue: the advance,
+         the back end months ten to twelve, and the monthly payments on a
+         policy written with no advance. Each is commission in its own right,
+         so each draws against a carrier balance in the order it arrives --
+         which is what lets a back-end payment clear a chargeback that happened
+         after the advance was paid.
+
+         Order does the hard part. A charged-back deal's advance sits earlier in
+         the stream than the clawback it caused, so it can never draw against a
+         debt that did not exist yet -- but it will draw against an older
+         balance with the same carrier, which is right. */
+      if (global.HubSchedule) {
+        HubSchedule.payments(d).forEach(function (p) {
+          if (p.amount <= 0) return;
+          out.push({
+            id: p.id, date: p.date, carrier: d.carrier, amount: p.amount,
+            kind: "personal", label: d.client || "", payKind: p.kind, dealId: d.id
+          });
+        });
+      } else if (d.status === "Issued") {
+        // No schedule module: fall back to the single lump this used to be.
+        var com = num(d.com) || 0;
+        if (com > 0) {
+          out.push({
+            id: "pa:" + (d.id || ""), date: String(d.issuedDate || d.date || "").slice(0, 10),
+            carrier: d.carrier, amount: com, kind: "personal", label: d.client || "",
+            payKind: "advance", dealId: d.id
+          });
+        }
+      }
+
+      if (d.status === "Chargeback" && isLive(d)) {
         var cb = chargebackAmount(d);
         if (cb > 0) {
           out.push({
             id: "cb:" + (d.id || ""), date: chargebackDate(d), carrier: d.carrier,
-            amount: -cb, kind: "personal", label: d.client || ""
-          });
-        }
-        return;
-      }
-
-      if (d.status === "Issued") {
-        var com = num(d.com) || 0;
-        if (com > 0) {
-          out.push({
-            id: "d:" + (d.id || ""), date: String(d.issuedDate || d.date || "").slice(0, 10),
-            carrier: d.carrier, amount: com, kind: "personal", label: d.client || ""
+            amount: -cb, kind: "personal", label: d.client || "", dealId: d.id
           });
         }
       }
@@ -298,8 +330,10 @@
     return build(fromDeals(deals).concat(fromAdjustments(adjustments)));
   }
 
-  /* The id build() files a deal's payout under, so a renderer can look it up. */
-  function dealEventId(d) { return "d:" + ((d && d.id) || ""); }
+  /* The id build() files a deal's ADVANCE under, so a renderer can look up
+     what the policy actually paid at issue. The back-end and monthly payments
+     have ids of their own, from hub-schedule.js. */
+  function dealEventId(d) { return "pa:" + ((d && d.id) || ""); }
   function chargebackEventId(d) { return "cb:" + ((d && d.id) || ""); }
 
   global.HubDebt = {

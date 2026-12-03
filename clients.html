@@ -475,7 +475,19 @@
         <div class="field" id="xTargetField" hidden><label for="x-target">Target premium ($)</label><input type="number" id="x-target" class="narrow" min="0" step="0.01" placeholder="from illustration"></div>
         <div class="field"><label for="x-face">Face ($)</label><input type="number" id="x-face" class="narrow" min="0" step="0.01" placeholder="0"></div>
         <div class="field"><label for="x-monthly">Monthly ($)</label><input type="number" id="x-monthly" class="narrow" min="0" step="0.01" placeholder="0"></div>
-        <div class="field grow"><label for="x-com">Commission ($)</label><div class="com-row"><input type="number" id="x-com" class="narrow" min="0" step="0.01" placeholder="auto"><span class="com-note" id="xComNote"></span></div></div>
+        <div class="field"><label for="x-payas">Paid</label>
+          <select id="x-payas">
+            <option value="advance">Advanced (9 months)</option>
+            <option value="earned">Paid as earned (monthly)</option>
+          </select>
+        </div>
+        <div class="field grow" id="xComField"><label for="x-com">Commission ($)</label><div class="com-row"><input type="number" id="x-com" class="narrow" min="0" step="0.01" placeholder="auto"><span class="com-note" id="xComNote"></span></div></div>
+        <!-- Paid as earned: no advance, so the figure that matters is what
+             arrives each month for the first twelve. -->
+        <div class="field grow" id="xMonthlyField" hidden><label for="x-com-monthly">Monthly commission ($)</label>
+          <div class="com-row"><input type="number" id="x-com-monthly" class="narrow" min="0" step="0.01" placeholder="auto">
+          <span class="com-note" id="xMonthlyNote"></span></div>
+        </div>
         <div class="field"><label for="x-status">Status</label>
           <select id="x-status">
             <option>Submitted</option><option>Approved</option><option>Issued</option>
@@ -516,9 +528,10 @@
 <script src="comp-calc.js"></script>
 <script src="hub-contract.js"></script>
 <script src="policy-type.js?v=3"></script>
-<script src="hub-debt.js?v=3"></script>
+<script src="hub-schedule.js?v=1"></script>
+<script src="hub-debt.js?v=4"></script>
 <script src="hub-store.js?v=2"></script>
-<script src="clients.js?v=21"></script>
+<script src="clients.js?v=22"></script>
 <script src="hub-branding.js"></script>
 <script src="hub-prefs.js"></script>
 <script src="hub-settings.js"></script>

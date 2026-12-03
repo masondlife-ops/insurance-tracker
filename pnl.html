@@ -393,6 +393,11 @@
   .debt-adj .da-x { margin-left: auto; border: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px; }
   .debt-adj .da-x:hover { color: var(--danger); }
   .debt-empty { font-size: 13px; color: var(--text-muted); padding: 4px 0 2px; }
+  .coming-row { display: flex; align-items: baseline; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+  .coming-row:last-child { border-bottom: 0; }
+  .coming-row .cm { font-weight: 600; min-width: 120px; }
+  .coming-row .cv { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .coming-row .csub { font-size: 12px; color: var(--text-muted); margin-left: auto; text-align: right; }
   .muted { color: var(--text-muted); }
   td.pos { color: var(--good); font-weight: 600; }
   td.neg { color: var(--danger); font-weight: 600; }
@@ -666,6 +671,14 @@
     <div class="debt-total" id="debtNote"></div>
   </div>
 
+  <!-- What is already booked to arrive: back ends from policies written months
+       ago, and the monthly payments on anything written paid-as-earned. -->
+  <div class="card" id="comingCard" hidden>
+    <div class="card-head"><h2>Coming up <span class="hint" id="comingHint"></span></h2></div>
+    <div id="comingRows"></div>
+    <div class="debt-total" id="comingNote"></div>
+  </div>
+
   <div class="pnl-grid">
     <div class="card">
       <div class="card-head"><h2>By carrier <span class="hint">this month</span></h2></div>
@@ -724,7 +737,8 @@
 <script src="comp-guide.js"></script>
 <script src="comp-calc.js"></script>
 <script src="policy-type.js?v=3"></script>
-<script src="hub-debt.js?v=3"></script>
+<script src="hub-schedule.js?v=1"></script>
+<script src="hub-debt.js?v=4"></script>
 <script src="hub-branding.js"></script>
 <script src="hub-prefs.js"></script>
 <script src="hub-settings.js"></script>
@@ -869,27 +883,23 @@
   function monthDeals() { return state.deals.filter(inMonth).sort(byDate); }
   function monthExpenses() { return state.expenses.filter(inMonth).sort(byDate); }
 
-  function sum(arr, f) { return arr.reduce(function (t, r) { return t + (num(f(r)) || 0); }, 0); }
-  /* ---------- what a deal counted as income, and when ----------
+  /* ---------- what counted as income, and when ----------
 
-     This used to zero a charged-back deal and leave every other deal gross.
-     Both halves were wrong, and in the same direction: the loss was booked in
-     the month the policy issued -- a month that really was paid, and spent --
-     while the month where the money actually goes missing showed full
-     commission.
+     A deal is not one payment. The advance is nine months of commission paid
+     at once, months ten to twelve pay as the client pays, and a policy written
+     paid-as-earned has no advance at all -- twelve monthly payments instead.
+     hub-schedule.js works out when each arrives; hub-debt.js puts them in
+     order and takes any carrier balance off the top. What is left is what the
+     carrier released, and that is what a month counts.
 
-     Nothing leaves your pocket when a policy lapses. You were advanced the
-     money and you keep it; the carrier books what you owe and withholds it
-     from your NEXT commission with them. So:
+     So a month's commission is the payments that land IN that month, whatever
+     month the policy was written. That is what makes the back end visible: a
+     deal from March still pays in December, and December now says so.
 
-       a charged-back deal   counts its full commission, in the month it
-                             issued. You were paid it. That month doesn't move.
-       every other deal      counts what the carrier actually released --
-                             gross, less whatever balance it had to clear.
-
-     Over the life of a balance those two add up to exactly what hit your bank:
-     $1,000 kept on the lapse, $50 on the $1,050 deal that cleared it. And a
-     balance you never write off again is a balance you simply keep.
+     Nothing leaves your pocket when a policy lapses -- you keep the advance,
+     and the carrier recovers it from later commission. So a charged-back deal
+     keeps the advance it was paid, in the month it was paid, and only its
+     unpaid back end stops.
 
      Issued AP is deliberately NOT touched by any of this. The policy issued;
      that month's production and your goal stand, whatever happens to it later.
@@ -902,36 +912,36 @@
     try { return HubDebt.forDeals(state.deals, state.debtAdj); } catch (e) { return null; }
   }
 
-  function earnedCom(d, view) {
-    if (!d) return 0;
-    if (d.status === "Chargeback") return num(d.com) || 0;    // paid, and kept
-    if (d.status !== "Issued") return 0;
-    var gross = num(d.com) || 0;
-    if (!view) return gross;
-    var e = view.byId[HubDebt.dealEventId(d)];
-    return e ? e.net : gross;
+  function dealsById() {
+    var m = {};
+    (state.deals || []).forEach(function (d) { if (d && d.id) m[d.id] = d; });
+    return m;
   }
 
-  // How much of this deal's commission went to a carrier balance instead of you.
-  function heldBack(d, view) {
-    if (!view || !d || d.status !== "Issued") return 0;
-    var e = view.byId[HubDebt.dealEventId(d)];
-    return e ? e.applied : 0;
+  /* Every commission payment that arrives in this month, already net of
+     anything a carrier balance took. */
+  function monthPayments(ym, view) {
+    view = view || debtView();
+    if (!view) return [];
+    return view.settled.filter(function (e) {
+      return e.type === "commission" && e.ym === ym;
+    });
+  }
+  function monthCommission(ym, view) {
+    return monthPayments(ym, view).reduce(function (t, e) { return t + e.net; }, 0);
+  }
+  function monthHeldBack(ym, view) {
+    return monthPayments(ym, view).reduce(function (t, e) { return t + e.applied; }, 0);
+  }
+  // What of this month is the back end -- money from policies written earlier.
+  function monthBackend(ym, view) {
+    return monthPayments(ym, view).reduce(function (t, e) {
+      return t + (e.payKind === "advance" ? 0 : e.net);
+    }, 0);
   }
 
-  /* Commission belongs to whichever month the deal converted in -- not the
-     month it was submitted. A charged-back deal keeps the month it issued in,
-     because that is when the money arrived. */
-  function comYm(d) {
-    if (!d || (d.status !== "Issued" && d.status !== "Chargeback")) return null;
-    return String(d.issuedDate || d.date || "").slice(0, 7);
-  }
-  function comInMonth(ym) { return state.deals.filter(function (d) { return comYm(d) === ym; }); }
-  // sum() calls its mapper with one argument, so the view has to be bound in.
-  function comOf(view) { return function (d) { return earnedCom(d, view); }; }
-
-  // Issued AP: unchanged, and deliberately so. A charged-back policy still
-  // issued, so it still counts toward the month it issued in and the goal.
+  // Issued AP: a charged-back policy still issued, so it still counts toward
+  // the month it issued in and toward the goal.
   function effectiveIssuedYm(d) {
     if (!d || (d.status !== "Issued" && d.status !== "Chargeback")) return null;
     return String(d.issuedDate || d.date || "").slice(0, 7);
@@ -948,11 +958,9 @@
     var issuedDeals = issuedInMonth(currentMonth);
     var issued = deals.filter(function (d) { return d.status === "Issued"; });   // still used for the "N issued" sub-label below
     var issuedAP = sum(issuedDeals, function (d) { return d.ap; });
-    var commission = sum(comInMonth(currentMonth), comOf(view));
-    var held = sum(comInMonth(currentMonth), function (d) { return heldBack(d, view); });
-    var toCome = sum(issuedDeals, function (d) {
-      return d.status === "Issued" ? (num(d.comBalance) || 0) : 0;
-    });
+    var commission = monthCommission(currentMonth, view);
+    var held = monthHeldBack(currentMonth, view);
+    var backend = monthBackend(currentMonth, view);
     var expenses = sum(exps, function (e) { return e.price; });
     var leadSpend = sum(exps.filter(function (e) { return e.kind === "lead"; }), function (e) { return e.price; });
     var avgAP = deals.length ? submittedAP / deals.length : null;
@@ -968,9 +976,11 @@
       { key: "comm",    label: "Commission",     value: money(commission),
         // Say when the figure is lower because a carrier balance took its cut,
         // otherwise the month just looks like a bad one for no visible reason.
-        sub: held > 0.005
-               ? money(held) + " held back for debt"
-               : (toCome > 0 ? "+" + money(toCome) + " to come" : ""), cls: "" },
+        // Three things worth saying under the figure, in order of how much
+        // they change what it means.
+        sub: held > 0.005 ? money(held) + " held back for debt"
+           : backend > 0.005 ? money(backend) + " of it back end"
+           : "", cls: "" },
       { key: "exp",     label: "Lead spend",     value: money(leadSpend), sub: "", cls: "" },
       { key: "costPerSale", label: "Cost per sale",    value: costPerSale == null ? "—" : money(costPerSale), sub: leadSpend > 0 ? money(leadSpend) + " in leads" : "", cls: "" }
     ];
@@ -1056,6 +1066,7 @@
     safeRender("funnel", renderFunnel);
     safeRender("mix", renderMix);
     safeRender("debt", renderDebt);
+    safeRender("coming", renderComing);
     safeRender("byCarrier", renderByCarrier);
     safeRender("byLead", renderByLead);
   }
@@ -1063,7 +1074,7 @@
   /* ---------- the headline ---------- */
 
   function renderHero() {
-    var com = sum(comInMonth(currentMonth), comOf(debtView()));
+    var com = monthCommission(currentMonth);
     var exp = sum(monthExpenses(), function (e) { return e.price; });
     var profit = com - exp;
     var v = $("heroValue");
@@ -1216,7 +1227,7 @@
     });
     $("funnel").innerHTML = html;
 
-    var com = sum(comInMonth(currentMonth), comOf(debtView()));
+    var com = monthCommission(currentMonth);
     $("funnelNote").textContent = a.dials > 0
       ? money(com / a.dials) + " earned per dial · " + (deals > 0 ? Math.round(a.dials / deals) + " dials per sale" : "no sales yet")
       : "";
@@ -1361,16 +1372,76 @@
     $("debtNote").innerHTML = parts.join(" ");
   }
 
+  /* ---------- what is already booked to arrive ----------
+
+     Not a projection of deals you might write -- only money the policies on
+     the board have already earned the right to pay: back ends from advanced
+     deals, monthly payments on paid-as-earned ones, and the part of a big
+     advance the cap held back.
+
+     Shown net of any carrier balance, because that is what will actually
+     reach you. A month whose whole payment goes to a balance says so rather
+     than quietly showing nothing. */
+  function renderComing() {
+    var card = $("comingCard");
+    if (!card || !window.HubSchedule) return;
+    var view = debtView();
+    if (!view) { card.hidden = true; return; }
+
+    var from = todayStr().slice(0, 7);
+    var months = {};
+    view.settled.forEach(function (e) {
+      if (e.type !== "commission" || e.ym <= from) return;      // this month is already on the tiles
+      var m = months[e.ym] || (months[e.ym] = { ym: e.ym, net: 0, gross: 0, held: 0, n: 0 });
+      m.net += e.net; m.gross += e.amount; m.held += e.applied; m.n += 1;
+    });
+
+    var keys = Object.keys(months).sort().slice(0, 6);
+    if (!keys.length) { card.hidden = true; return; }
+    card.hidden = false;
+
+    var total = keys.reduce(function (t, k) { return t + months[k].net; }, 0);
+    $("comingHint").textContent = money(total) + " over the next " +
+      keys.length + (keys.length === 1 ? " month" : " months");
+
+    $("comingRows").innerHTML = keys.map(function (k) {
+      var m = months[k];
+      var sub = m.n + (m.n === 1 ? " payment" : " payments") +
+        (m.held > 0.005 ? " · " + money(m.held) + " to debt" : "");
+      return '<div class="coming-row">' +
+        '<div class="cm">' + monthLabel(k) + "</div>" +
+        '<div class="cv">' + money(m.net) + "</div>" +
+        '<div class="csub">' + sub + "</div>" +
+      "</div>";
+    }).join("");
+
+    $("comingNote").textContent =
+      "Back ends and paid-as-earned payments from policies already on the board. " +
+      "First-year commission only — renewals aren't forecast.";
+  }
+
+  /* Deals written this month and commission received this month are no longer
+     the same set -- a back-end payment arrives from a policy written nine
+     months ago. So the rows are the union: every carrier you wrote with this
+     month, plus every carrier that paid you this month. A row with no deals
+     and a commission figure is a back end landing, and that is worth seeing. */
   function renderByCarrier() {
     var view = debtView();
-    var rows = groupRows(monthDeals(), function (d) { return d.carrier; }).map(function (g) {
-      return {
-        key: g.key,
-        n: g.items.length,
-        ap: sum(g.items, function (d) { return d.ap; }),
-        com: sum(g.items, comOf(view))
-      };
-    }).sort(function (a, b) { return b.ap - a.ap; });
+    var acc = {};
+    function slot(k) {
+      var key = String(k || "").trim() || "—";
+      if (!acc[key]) acc[key] = { key: key, n: 0, ap: 0, com: 0 };
+      return acc[key];
+    }
+    monthDeals().forEach(function (d) {
+      var r = slot(d.carrier);
+      r.n += 1;
+      r.ap += num(d.ap) || 0;
+    });
+    monthPayments(currentMonth, view).forEach(function (e) { slot(e.carrier).com += e.net; });
+
+    var rows = Object.keys(acc).map(function (k) { return acc[k]; })
+      .sort(function (a, b) { return b.ap - a.ap || b.com - a.com; });
 
     $("carrierEmpty").style.display = rows.length ? "none" : "";
     $("byCarrier").innerHTML = rows.map(function (r) {
@@ -1390,12 +1461,20 @@
       spend[k] = (spend[k] || 0) + (Number(e.price) || 0);
     });
     var sold = {};
-    var leadView = debtView();
     monthDeals().forEach(function (d) {
       var k = (d.lead || "").trim() || "—";
       sold[k] = sold[k] || { n: 0, com: 0 };
       sold[k].n += 1;
-      sold[k].com += earnedCom(d, leadView);
+    });
+    // Commission follows the payment, and a payment knows which deal it came
+    // from -- so a back end is credited to the lead that bought the policy,
+    // months after that lead was paid for.
+    var byDeal = dealsById();
+    monthPayments(currentMonth).forEach(function (e) {
+      var d = byDeal[e.dealId];
+      var k = ((d && d.lead) || "").trim() || "—";
+      sold[k] = sold[k] || { n: 0, com: 0 };
+      sold[k].com += e.net;
     });
 
     var keys = Object.keys(spend).concat(Object.keys(sold)).filter(function (k, i, a) { return a.indexOf(k) === i; });
@@ -1449,7 +1528,7 @@
   function expensesInMonth(ym) { return state.expenses.filter(function (e) { return String(e.date || "").slice(0, 7) === ym; }); }
   function monthIssuedAP(ym) { return sum(issuedInMonth(ym), function (d) { return d.ap; }); }
   function monthProfit(ym) {
-    return sum(comInMonth(ym), comOf(debtView())) - sum(expensesInMonth(ym), function (e) { return e.price; });
+    return monthCommission(ym) - sum(expensesInMonth(ym), function (e) { return e.price; });
   }
   function moneyK(n) {
     var a = Math.abs(n), s;
@@ -1742,7 +1821,7 @@
     rows.push(["Date","Item","Type","Lead type","Price"]);
     exps.forEach(function (e) { rows.push([e.date, e.item, e.kind === "lead" ? "Lead" : "Other", e.lead, e.price]); });
     rows.push([]);
-    var commission = sum(comInMonth(currentMonth), comOf(debtView()));
+    var commission = monthCommission(currentMonth);
     var expenses = sum(exps, function (e) { return e.price; });
     var leadSpend = sum(exps.filter(function (e) { return e.kind === "lead"; }), function (e) { return e.price; });
     rows.push(["PNL"]);

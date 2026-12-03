@@ -185,16 +185,34 @@
     try { return HubDebt.forDeals(state().deals, state().debtAdj); } catch (e) { return null; }
   }
 
-  /* Commission, and -- only when a carrier balance took a bite out of it --
-     what actually paid. The earned figure never changes; that is the whole
-     point of keeping the two apart. */
+  /* What the policy is worth over its first year, and how that gets to you.
+
+     The column used to show the advance, which quietly understated an advanced
+     deal by its back end and showed nothing at all for one written paid as
+     earned. First-year commission is the same figure either way, so the two
+     shapes can finally be compared -- the sub-line says how it arrives. */
+  function payNote(d, view) {
+    if (!window.HubSchedule) return "";
+    var bits = [];
+    var m = HubSchedule.monthly(d);
+    if (HubSchedule.isEarned(d)) {
+      if (m > 0) bits.push(money(m) + "/mo as earned");
+    } else {
+      if (d.com != null) bits.push(money(d.com) + " advance");
+      if (m > 0) bits.push(money(m) + "/mo months 10–12");
+    }
+    if (view) {
+      var e = view.byId[HubDebt.dealEventId(d)];
+      if (e && e.applied > 0.005) bits.push(money(e.applied) + " to debt");
+    }
+    return bits.join(" · ");
+  }
+
   function comCell(d, view) {
-    var base = money(d.com);
-    if (!view) return base;
-    var e = view.byId[HubDebt.dealEventId(d)];
-    if (!e || e.applied <= 0.005) return base;
-    return base + '<span class="com-net">pays ' + money(e.net) +
-           " · " + money(e.applied) + " to debt</span>";
+    if (!window.HubSchedule) return money(d.com);
+    var total = HubSchedule.firstYear(d);
+    var note = payNote(d, view);
+    return money(total) + (note ? '<span class="com-net">' + esc(note) + "</span>" : "");
   }
 
   function renderMonthDeals() {
@@ -208,15 +226,11 @@
     var view = debtView();
     // The total is what these policies actually paid: gross, less anything a
     // carrier balance took. Otherwise it disagrees with the P&L commission tile.
+    // First-year commission for the policies written this month -- what the
+    // month's work is worth, not what lands in it. When each payment actually
+    // arrives is the P&L page's question, and it answers it per month there.
     var com = sum(ds, function (d) {
-      if (!view || d.status !== "Issued") return d.com;
-      var e = view.byId[HubDebt.dealEventId(d)];
-      return e ? e.net : d.com;
-    });
-    var held = sum(ds, function (d) {
-      if (!view || d.status !== "Issued") return 0;
-      var e = view.byId[HubDebt.dealEventId(d)];
-      return e ? e.applied : 0;
+      return window.HubSchedule ? HubSchedule.firstYear(d) : d.com;
     });
     $("monthDealBody").innerHTML = ds.map(function (d) {
       return '<tr data-open-deal="' + esc(d.id) + '">' +
@@ -234,9 +248,7 @@
 
     $("monthDealFoot").innerHTML = ds.length
       ? '<tr><td colspan="5">Total</td><td class="num">' + money(ap) + "</td>" +
-        '<td class="num">' + money(com) +
-          (held > 0.005 ? '<span class="com-net">after ' + money(held) + " to debt</span>" : "") +
-        "</td><td></td><td></td></tr>"
+        '<td class="num">' + money(com) + "</td><td></td><td></td></tr>"
       : "";
 
     var empty = $("monthDealEmpty");
@@ -322,8 +334,25 @@
      issued date, the policy's own notes -- could only be seen by reopening the
      edit sheet. */
   function policyBlock(d, view) {
-    var com = row("Commission", d.com == null ? "" : money(d.com) +
-      (d.comBalance ? "  (" + money(d.comBalance) + " balance to come)" : ""));
+    var sched = window.HubSchedule;
+    var com = sched
+      ? row("First-year commission", money(sched.firstYear(d)))
+      : row("Commission", d.com == null ? "" : money(d.com));
+
+    // How it gets to you, which is now a real choice rather than an assumption.
+    var payRows = "";
+    if (sched) {
+      var m = sched.monthly(d);
+      if (sched.isEarned(d)) {
+        payRows = row("Paid", "As earned — no advance") +
+                  row("Monthly", m > 0 ? money(m) + " × 12 months" : "");
+      } else {
+        payRows = row("Advance", d.com == null ? "" : money(d.com) + " (9 months)") +
+                  row("Back end", m > 0 ? money(m) + "/mo for months 10–12" : "") +
+                  (d.comBalance ? row("Held back by the cap",
+                      money(d.comBalance) + ", paid as the client pays") : "");
+      }
+    }
 
     // What the carrier actually released on this one, when a balance was owed.
     var paid = "";
@@ -353,6 +382,7 @@
       row("Face amount", d.face == null ? "" : money(d.face)) +
       row("Monthly", d.monthly == null ? "" : money(d.monthly)) +
       com +
+      payRows +
       paid +
       cb +
       row("Lead type", d.lead) +
@@ -704,6 +734,7 @@
      charged back" doesn't tell you the carrier is about to withhold it from
      your next deal. */
   var cbWasUndated = false;   // arrived as a chargeback with no date: settled history
+  var monthlyAutoFilled = false;
 
   function syncChargebackFields() {
     var on = $("x-status").value === "Chargeback";
@@ -742,6 +773,25 @@
     el.className = "com-note";
   }
 
+  /* Advanced or paid as earned. Same first-year commission either way -- the
+     advance is nine months of it paid at once, as-earned is twelve monthly
+     payments -- so the switch moves money between months rather than changing
+     how much there is. */
+  function isEarnedPay() { return $("x-payas").value === "earned"; }
+
+  function syncPayAs() {
+    var earned = isEarnedPay();
+    var cf = $("xComField"), mf = $("xMonthlyField");
+    if (cf) cf.hidden = earned;
+    if (mf) mf.hidden = !earned;
+    // No advance means no advance figure. Clearing it keeps the deal honest:
+    // every month total reads from the schedule, and a leftover lump here
+    // would pay itself out at issue on top of the twelve monthly payments.
+    if (earned) $("x-com").value = "";
+    else $("x-com-monthly").value = "";
+    recalcCommission();
+  }
+
   function recalcCommission() {
     var noteEl = $("xComNote");
     if (!window.CompCalc) return;
@@ -754,6 +804,28 @@
       noteEl.textContent = n.text;
       noteEl.className = "com-note" + (n.warn ? " warn" : "");
     }
+
+    if (isEarnedPay()) {
+      // One month of first-year commission: the nine-month advance over nine.
+      // Taken from the uncapped figure, because the $2,500 cap is a limit on
+      // what is advanced and there is no advance here.
+      var mEl = $("x-com-monthly"), mNote = $("xMonthlyNote");
+      var per = (!q.miss && q.full != null) ? q.full / 9 : null;
+      if (per != null && (mEl.value === "" || monthlyAutoFilled)) {
+        mEl.value = per.toFixed(2);
+        monthlyAutoFilled = true;
+      }
+      if (mNote) {
+        var typed = num(mEl.value) || 0;
+        mNote.textContent = typed
+          ? "auto · " + money(typed) + " × 12 months = " + money(typed * 12) + " first year"
+          : (q.miss ? n.text : "");
+        mNote.className = "com-note";
+      }
+      pendingFull = null;
+      return;
+    }
+
     if (q.miss) return;
     var comEl = $("x-com");
     if (q.needsTarget && comAutoFilled) comEl.value = "";
@@ -795,7 +867,10 @@
     $("x-target").value = d && d.target != null ? d.target : "";
     $("x-face").value = d && d.face != null ? d.face : "";
     $("x-monthly").value = d && d.monthly != null ? d.monthly : "";
+    $("x-payas").value = d && d.payAs === "earned" ? "earned" : "advance";
     $("x-com").value = d && d.com != null ? d.com : "";
+    $("x-com-monthly").value = d && d.comMonthly != null ? d.comMonthly : "";
+    monthlyAutoFilled = false;
     $("x-status").value = d ? d.status || "Submitted" : "Submitted";
     $("x-lead").value = d ? d.lead || "" : "";
     $("x-issued-date").value = d ? d.issuedDate || "" : "";
@@ -807,6 +882,7 @@
 
     refreshDealLists();
     syncTargetField();
+    syncPayAs();
     syncChargebackFields();
     syncPolicyType();
     recalcCommission();
@@ -817,11 +893,12 @@
      taken details for but not yet written. */
   function readPolicy(client) {
     var touched = ["x-carrier", "x-policy", "x-policynum", "x-type", "x-ap", "x-face",
-                   "x-monthly", "x-com", "x-lead", "x-notes"]
+                   "x-monthly", "x-com", "x-com-monthly", "x-lead", "x-notes"]
       .some(function (id) { return String($(id).value || "").trim() !== ""; });
     if (!touched) return null;
 
-    var adv = num($("x-com").value);
+    var earned = isEarnedPay();
+    var adv = earned ? null : num($("x-com").value);
     var cb = $("x-status").value === "Chargeback";
     // The balance above the advance cap is still owed, just paid as the
     // client pays, so it is kept on the deal rather than thrown away.
@@ -841,7 +918,9 @@
       face: num($("x-face").value),
       monthly: num($("x-monthly").value),
       com: adv,
-      comBalance: balance,
+      comBalance: earned ? null : balance,
+      payAs: earned ? "earned" : "advance",
+      comMonthly: earned ? num($("x-com-monthly").value) : null,
       status: $("x-status").value,
       lead: $("x-lead").value.trim(),
       issuedDate: $("x-issued-date").value,
@@ -893,6 +972,11 @@
     });
     // Typing a commission means you meant it; auto-fill stops overwriting it.
     $("x-com").addEventListener("input", function () { comAutoFilled = false; });
+    $("x-com-monthly").addEventListener("input", function () {
+      monthlyAutoFilled = false;
+      recalcCommission();
+    });
+    $("x-payas").addEventListener("change", syncPayAs);
     // Choosing a type by hand means you meant it; stop overwriting it.
     $("x-type").addEventListener("change", function () { typeAutoFilled = "locked"; });
     $("x-status").addEventListener("change", syncChargebackFields);

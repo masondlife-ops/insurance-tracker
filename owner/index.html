@@ -390,7 +390,8 @@
 <script src="../hub-outcomes.js"></script>
 <script src="../hub-outcomes-ui.js"></script>
 <script src="../hub-contract.js"></script>
-<script src="../hub-debt.js?v=3"></script>
+<script src="../hub-schedule.js?v=1"></script>
+<script src="../hub-debt.js?v=4"></script>
 <script>
 (function () {
   "use strict";
@@ -471,12 +472,18 @@
     var exps  = (st.expenses || []).filter(function (e) { return (e.date || "").slice(0, 7) === ym; });
     var submitted = 0, issued = 0, comm = 0;
     deals.forEach(function (d) { submitted += num(d.ap) || 0; });
-    issuedDeals.forEach(function (d) {
-      issued += num(d.ap) || 0;
-      if (d.status === "Chargeback") { comm += num(d.com) || 0; return; }   // advanced, and kept
-      var e = view && view.byId[HubDebt.dealEventId(d)];
-      comm += e ? e.net : (num(d.com) || 0);
-    });
+    issuedDeals.forEach(function (d) { issued += num(d.ap) || 0; });
+    // Commission is the payments that land in this month -- the advance on a
+    // deal written now, plus back ends from policies written months ago and
+    // the monthly payments on anything written paid-as-earned. Net of whatever
+    // a carrier balance took, same as Deals & PNL.
+    if (view) {
+      view.settled.forEach(function (e) {
+        if (e.type === "commission" && e.ym === ym) comm += e.net;
+      });
+    } else {
+      issuedDeals.forEach(function (d) { comm += num(d.com) || 0; });
+    }
     var expenses = exps.reduce(function (t, e) { return t + (num(e.price) || 0); }, 0);
     return { n: deals.length, submitted: submitted, issued: issued, commission: comm, expenses: expenses, profit: comm - expenses };
   }
