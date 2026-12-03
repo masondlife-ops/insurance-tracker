@@ -759,6 +759,22 @@
     syncChargebackNote();
   }
 
+  /* Every carrier name already in the book, normalised the same way the debt
+     pool normalises them -- so the check here and the pooling there agree. */
+  function bookHasCarrier(name) {
+    if (!window.HubDebt || !name) return true;   // can't check, don't cry wolf
+    var want = HubDebt.normCarrier(name);
+    var deals = (state() && state().deals) || [];
+    var editing = (typeof dealEditingId !== "undefined" && dealEditingId) ? dealEditingId : "";
+    for (var i = 0; i < deals.length; i++) {
+      var d = deals[i];
+      if (!d || !d.carrier) continue;
+      if (editing && d.id === editing) continue;        // not itself
+      if (HubDebt.normCarrier(d.carrier) === want) return true;
+    }
+    return false;
+  }
+
   function syncChargebackNote() {
     var el = $("xCbNote");
     if (!el || $("x-status").value !== "Chargeback") { if (el) el.textContent = ""; return; }
@@ -773,7 +789,30 @@
     var com = num($("x-com").value) || 0;
     var amt = typed != null ? Math.abs(typed) : com;
     var carrier = $("x-carrier").value.trim();
+    /* A paid-as-earned policy has no advance, so there is normally nothing
+       unearned for the carrier to take back -- it just stops paying. That is
+       the whole point of as-earned, but "no debt" with no reason given reads
+       like the app missed the chargeback, so say which it is. */
+    if (!amt && isEarnedPay()) {
+      el.textContent = "no debt — paid as earned, so there was no advance to take back. " +
+        "The monthly payments just stop. If the carrier is clawing a month back, type the amount.";
+      el.className = "com-note";
+      return;
+    }
     if (!amt) { el.textContent = "no debt — nothing to write off"; el.className = "com-note"; return; }
+
+    /* Debt is pooled per carrier by name. So a chargeback typed "MOO" never
+       pays itself off out of deals typed "Mutual of Omaha" -- it sits in a
+       pool of its own forever while the real carrier pays out in full. The
+       names in the book are the source of truth, so check against them. */
+    var mismatch = carrier && !bookHasCarrier(carrier);
+    if (mismatch) {
+      el.textContent = "adds " + money(amt) + " of debt under \u201c" + carrier + "\u201d — " +
+        "no other deal uses that carrier name, so this debt will never be paid off by " +
+        "your other policies. Check the spelling matches the rest of your book.";
+      el.className = "com-note";
+      return;
+    }
 
     // A date in the past is a real thing to want -- a chargeback you are only
     // entering now but that the carrier took weeks ago -- so it is allowed.
