@@ -827,14 +827,71 @@
   function monthExpenses() { return state.expenses.filter(inMonth).sort(byDate); }
 
   function sum(arr, f) { return arr.reduce(function (t, r) { return t + (num(f(r)) || 0); }, 0); }
-  // commission that actually counts as income — a charged-back deal earns $0
-  // (it still stays in the list and in Submitted AP, just not in commission/profit/ROI)
-  function earnedCom(d) { return d.status === "Issued" ? (num(d.com) || 0) : 0; }
-  // Commission and Issued AP belong to whichever month a deal actually converts in --
-  // not the month it was submitted. Uses the Issued date if set, falling back to the
-  // deal's own date (covers same-month issues, and old deals with no Issued date).
+  /* ---------- what a deal counted as income, and when ----------
+
+     This used to zero a charged-back deal and leave every other deal gross.
+     Both halves were wrong, and in the same direction: the loss was booked in
+     the month the policy issued -- a month that really was paid, and spent --
+     while the month where the money actually goes missing showed full
+     commission.
+
+     Nothing leaves your pocket when a policy lapses. You were advanced the
+     money and you keep it; the carrier books what you owe and withholds it
+     from your NEXT commission with them. So:
+
+       a charged-back deal   counts its full commission, in the month it
+                             issued. You were paid it. That month doesn't move.
+       every other deal      counts what the carrier actually released --
+                             gross, less whatever balance it had to clear.
+
+     Over the life of a balance those two add up to exactly what hit your bank:
+     $1,000 kept on the lapse, $50 on the $1,050 deal that cleared it. And a
+     balance you never write off again is a balance you simply keep.
+
+     Issued AP is deliberately NOT touched by any of this. The policy issued;
+     that month's production and your goal stand, whatever happens to it later.
+     ------------------------------------------------------------------------ */
+
+  // The debt pool, rebuilt from the whole book. Order is the calculation, so a
+  // cached copy is a wrong payout -- it is recomputed per render instead.
+  function debtView() {
+    if (!window.HubDebt) return null;
+    try { return HubDebt.forDeals(state.deals); } catch (e) { return null; }
+  }
+
+  function earnedCom(d, view) {
+    if (!d) return 0;
+    if (d.status === "Chargeback") return num(d.com) || 0;    // paid, and kept
+    if (d.status !== "Issued") return 0;
+    var gross = num(d.com) || 0;
+    if (!view) return gross;
+    var e = view.byId[HubDebt.dealEventId(d)];
+    return e ? e.net : gross;
+  }
+
+  // How much of this deal's commission went to a carrier balance instead of you.
+  function heldBack(d, view) {
+    if (!view || !d || d.status !== "Issued") return 0;
+    var e = view.byId[HubDebt.dealEventId(d)];
+    return e ? e.applied : 0;
+  }
+
+  /* Commission belongs to whichever month the deal converted in -- not the
+     month it was submitted. A charged-back deal keeps the month it issued in,
+     because that is when the money arrived. */
+  function comYm(d) {
+    if (!d || (d.status !== "Issued" && d.status !== "Chargeback")) return null;
+    return String(d.issuedDate || d.date || "").slice(0, 7);
+  }
+  function comInMonth(ym) { return state.deals.filter(function (d) { return comYm(d) === ym; }); }
+  // sum() calls its mapper with one argument, so the view has to be bound in.
+  function comOf(view) { return function (d) { return earnedCom(d, view); }; }
+
+  // Issued AP: unchanged, and deliberately so. A charged-back policy still
+  // issued, so it still counts toward the month it issued in and the goal.
   function effectiveIssuedYm(d) {
-    return d && d.status === "Issued" ? String(d.issuedDate || d.date || "").slice(0, 7) : null;
+    if (!d || (d.status !== "Issued" && d.status !== "Chargeback")) return null;
+    return String(d.issuedDate || d.date || "").slice(0, 7);
   }
   function issuedInMonth(ym) { return state.deals.filter(function (d) { return effectiveIssuedYm(d) === ym; }); }
 
@@ -844,10 +901,12 @@
     // Issued AP and commission count in whichever month the deal actually converted --
     // may include deals submitted in an earlier month, and excludes deals submitted
     // this month that converted later.
+    var view = debtView();
     var issuedDeals = issuedInMonth(currentMonth);
     var issued = deals.filter(function (d) { return d.status === "Issued"; });   // still used for the "N issued" sub-label below
     var issuedAP = sum(issuedDeals, function (d) { return d.ap; });
-    var commission = sum(issuedDeals, earnedCom);
+    var commission = sum(comInMonth(currentMonth), comOf(view));
+    var held = sum(comInMonth(currentMonth), function (d) { return heldBack(d, view); });
     var toCome = sum(issuedDeals, function (d) {
       return d.status === "Issued" ? (num(d.comBalance) || 0) : 0;
     });
@@ -864,7 +923,11 @@
       { key: "avg",     label: "Avg AP / sale",  value: avgAP === null ? "—" : money(avgAP), sub: "", cls: "" },
       { key: "issued",  label: "Issued AP",      value: money(issuedAP), sub: "", cls: "" },
       { key: "comm",    label: "Commission",     value: money(commission),
-        sub: toCome > 0 ? "+" + money(toCome) + " to come" : "", cls: "" },
+        // Say when the figure is lower because a carrier balance took its cut,
+        // otherwise the month just looks like a bad one for no visible reason.
+        sub: held > 0.005
+               ? money(held) + " held back for debt"
+               : (toCome > 0 ? "+" + money(toCome) + " to come" : ""), cls: "" },
       { key: "exp",     label: "Lead spend",     value: money(leadSpend), sub: "", cls: "" },
       { key: "costPerSale", label: "Cost per sale",    value: costPerSale == null ? "—" : money(costPerSale), sub: leadSpend > 0 ? money(leadSpend) + " in leads" : "", cls: "" }
     ];
@@ -957,8 +1020,7 @@
   /* ---------- the headline ---------- */
 
   function renderHero() {
-    var issuedDeals = issuedInMonth(currentMonth);
-    var com = sum(issuedDeals, earnedCom);
+    var com = sum(comInMonth(currentMonth), comOf(debtView()));
     var exp = sum(monthExpenses(), function (e) { return e.price; });
     var profit = com - exp;
     var v = $("heroValue");
@@ -1111,7 +1173,7 @@
     });
     $("funnel").innerHTML = html;
 
-    var com = sum(issuedInMonth(currentMonth), earnedCom);
+    var com = sum(comInMonth(currentMonth), comOf(debtView()));
     $("funnelNote").textContent = a.dials > 0
       ? money(com / a.dials) + " earned per dial · " + (deals > 0 ? Math.round(a.dials / deals) + " dials per sale" : "no sales yet")
       : "";
@@ -1171,10 +1233,10 @@
      after it. Nothing is stored -- correct a chargeback amount and every
      payout after it re-settles.
 
-     Deliberately NOT added to the P&L tiles. A charged-back deal already
-     earns $0 up there, so the loss is booked once in production terms; this
-     card is the cash view of the same loss, and summing the two would charge
-     Mason twice for one lapse. */
+     This card is the balance; the P&L tiles are where it is felt. A charged-back
+     deal keeps the commission it was paid, and the write-off comes out of the
+     deal that clears it -- so the loss is booked once, in the month the money
+     actually goes missing, and never by revising a month that was already paid. */
   function renderDebt() {
     var card = $("debtCard");
     if (!card || !window.HubDebt) return;
@@ -1207,19 +1269,20 @@
     if (outstanding.length) {
       parts.push("Commission you write with " +
         outstanding.map(function (p) { return esc(p.label); }).join(" or ") +
-        " pays out only above what is owed — your deals still show what they earned.");
+        " pays out only above what is owed, and counts here for what it pays.");
     }
     if (res.applied > 0.005) parts.push(money(res.applied) + " has been written off so far.");
     $("debtNote").innerHTML = parts.join(" ");
   }
 
   function renderByCarrier() {
+    var view = debtView();
     var rows = groupRows(monthDeals(), function (d) { return d.carrier; }).map(function (g) {
       return {
         key: g.key,
         n: g.items.length,
         ap: sum(g.items, function (d) { return d.ap; }),
-        com: sum(g.items, earnedCom)
+        com: sum(g.items, comOf(view))
       };
     }).sort(function (a, b) { return b.ap - a.ap; });
 
@@ -1241,11 +1304,12 @@
       spend[k] = (spend[k] || 0) + (Number(e.price) || 0);
     });
     var sold = {};
+    var leadView = debtView();
     monthDeals().forEach(function (d) {
       var k = (d.lead || "").trim() || "—";
       sold[k] = sold[k] || { n: 0, com: 0 };
       sold[k].n += 1;
-      sold[k].com += earnedCom(d);
+      sold[k].com += earnedCom(d, leadView);
     });
 
     var keys = Object.keys(spend).concat(Object.keys(sold)).filter(function (k, i, a) { return a.indexOf(k) === i; });
@@ -1299,7 +1363,7 @@
   function expensesInMonth(ym) { return state.expenses.filter(function (e) { return String(e.date || "").slice(0, 7) === ym; }); }
   function monthIssuedAP(ym) { return sum(issuedInMonth(ym), function (d) { return d.ap; }); }
   function monthProfit(ym) {
-    return sum(issuedInMonth(ym), earnedCom) - sum(expensesInMonth(ym), function (e) { return e.price; });
+    return sum(comInMonth(ym), comOf(debtView())) - sum(expensesInMonth(ym), function (e) { return e.price; });
   }
   function moneyK(n) {
     var a = Math.abs(n), s;
@@ -1507,7 +1571,7 @@
     rows.push(["Date","Item","Type","Lead type","Price"]);
     exps.forEach(function (e) { rows.push([e.date, e.item, e.kind === "lead" ? "Lead" : "Other", e.lead, e.price]); });
     rows.push([]);
-    var commission = sum(issuedInMonth(currentMonth), earnedCom);
+    var commission = sum(comInMonth(currentMonth), comOf(debtView()));
     var expenses = sum(exps, function (e) { return e.price; });
     var leadSpend = sum(exps.filter(function (e) { return e.kind === "lead"; }), function (e) { return e.price; });
     rows.push(["PNL"]);
@@ -1759,7 +1823,11 @@
     (state.deals || []).forEach(function (d) {
       var ymSubmit = (d.date || "").slice(0, 7);
       if (!ymSubmit) return;
-      var ymIssued = d.status === "Issued" ? (d.issuedDate || d.date || "").slice(0, 7) : null;
+      // Chargeback counts here too: the policy issued, so its AP belongs to the
+      // month it issued in, not the month it was submitted. Without this a
+      // cross-month chargeback would publish its AP against the wrong month.
+      var ymIssued = (d.status === "Issued" || d.status === "Chargeback")
+        ? (d.issuedDate || d.date || "").slice(0, 7) : null;
       var crossMonth = ymIssued && ymIssued !== ymSubmit;
 
       // Submitted AP always belongs to the submission month. Commission/Issued AP
@@ -1784,6 +1852,7 @@
         months[ymIssued].deals.push({
           date: d.issuedDate, carrier: d.carrier || "", product: d.policy || "",
           ap: num(d.ap), com: num(d.com), status: d.status || "",
+          cbAmount: cbOf(d), cbDate: cbWhen(d), cbId: d.status === "Chargeback" ? d.id : null,
           skipSubmitted: true
         });
       }

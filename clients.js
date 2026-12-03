@@ -205,9 +205,19 @@
     $("dealMonthLabel").textContent = monthLabel(dealMonth);
 
     var ap = sum(ds, function (d) { return d.ap; });
-    var com = sum(ds, function (d) { return d.com; });
-
     var view = debtView();
+    // The total is what these policies actually paid: gross, less anything a
+    // carrier balance took. Otherwise it disagrees with the P&L commission tile.
+    var com = sum(ds, function (d) {
+      if (!view || d.status !== "Issued") return d.com;
+      var e = view.byId[HubDebt.dealEventId(d)];
+      return e ? e.net : d.com;
+    });
+    var held = sum(ds, function (d) {
+      if (!view || d.status !== "Issued") return 0;
+      var e = view.byId[HubDebt.dealEventId(d)];
+      return e ? e.applied : 0;
+    });
     $("monthDealBody").innerHTML = ds.map(function (d) {
       return '<tr data-open-deal="' + esc(d.id) + '">' +
         "<td>" + fmtDay(d.date) + "</td>" +
@@ -224,7 +234,9 @@
 
     $("monthDealFoot").innerHTML = ds.length
       ? '<tr><td colspan="5">Total</td><td class="num">' + money(ap) + "</td>" +
-        '<td class="num">' + money(com) + "</td><td></td><td></td></tr>"
+        '<td class="num">' + money(com) +
+          (held > 0.005 ? '<span class="com-net">after ' + money(held) + " to debt</span>" : "") +
+        "</td><td></td><td></td></tr>"
       : "";
 
     var empty = $("monthDealEmpty");

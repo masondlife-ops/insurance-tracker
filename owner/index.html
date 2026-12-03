@@ -452,20 +452,31 @@
   var personalState = null;   // the owner's OWN tracker (his deals + expenses)
   var goalTimer = null;
 
-  // The owner's own book, for the month in view. Chargebacks earn nothing,
-  // same rule the Deals & PNL page uses.
-  // Commission and Issued AP belong to whichever month a deal actually converts in,
-  // not the month it was submitted (matches Deals & PNL's own logic).
-  function effectiveIssuedYm(d) { return d.status === "Issued" ? (d.issuedDate || d.date || "").slice(0, 7) : null; }
+  /* The owner's own book, for the month in view -- same rules as Deals & PNL.
+
+     A charged-back policy still issued, so it still counts toward the month it
+     issued in: nothing left his pocket when it lapsed. What it costs him comes
+     out of the later deal that clears the balance, which is why commission is
+     taken net of anything the carrier held back. */
+  function effectiveIssuedYm(d) {
+    if (!d || (d.status !== "Issued" && d.status !== "Chargeback")) return null;
+    return (d.issuedDate || d.date || "").slice(0, 7);
+  }
   function personalMonth(ym) {
     var st = personalState || {};
     var allDeals = st.deals || [];
+    var view = window.HubDebt ? HubDebt.forDeals(allDeals) : null;
     var deals = allDeals.filter(function (d) { return (d.date || "").slice(0, 7) === ym; });
     var issuedDeals = allDeals.filter(function (d) { return effectiveIssuedYm(d) === ym; });
     var exps  = (st.expenses || []).filter(function (e) { return (e.date || "").slice(0, 7) === ym; });
     var submitted = 0, issued = 0, comm = 0;
     deals.forEach(function (d) { submitted += num(d.ap) || 0; });
-    issuedDeals.forEach(function (d) { issued += num(d.ap) || 0; comm += (num(d.com) || 0); });
+    issuedDeals.forEach(function (d) {
+      issued += num(d.ap) || 0;
+      if (d.status === "Chargeback") { comm += num(d.com) || 0; return; }   // advanced, and kept
+      var e = view && view.byId[HubDebt.dealEventId(d)];
+      comm += e ? e.net : (num(d.com) || 0);
+    });
     var expenses = exps.reduce(function (t, e) { return t + (num(e.price) || 0); }, 0);
     return { n: deals.length, submitted: submitted, issued: issued, commission: comm, expenses: expenses, profit: comm - expenses };
   }
@@ -518,14 +529,20 @@
       var against = depth > 0 ? capLevel : lvl;
       if (!against) return;              // can't price an override without their level
       var name = m.agent_name || "Agent";
+      var seenCb = {};
 
       Object.keys(months).forEach(function (ym) {
         (months[ym].deals || []).forEach(function (d, i) {
           if (!d || !d.carrier) return;
 
           if (d.status === "Chargeback") {
-            // A chargeback is published once, in the submit month -- no shadow
-            // entry -- so there is nothing to de-duplicate here.
+            // A cross-month deal publishes twice, once per month, so the same
+            // clawback can arrive twice. cbId is the deal's own opaque id --
+            // count it once. (Older summaries carry no cbId; those fall back to
+            // the carrier and date, which is enough to spot the same pair.)
+            var key = d.cbId || (d.carrier + "|" + (d.cbDate || d.date) + "|" + d.com);
+            if (seenCb[key]) return;
+            seenCb[key] = 1;
             var cb = Math.abs(num(d.cbAmount) != null ? num(d.cbAmount) : (num(d.com) || 0));
             if (!cb) return;
             var full = overrideFor(d, against, ownerLevel);

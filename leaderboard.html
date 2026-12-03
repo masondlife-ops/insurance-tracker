@@ -294,7 +294,10 @@
       // a deal that converted in a different month than it was submitted publishes
       // two entries -- one per month -- flagged so each side only counts once
       if (!d.skipSubmitted) { submitted += ap; n++; }
-      if (d.status === "Issued" && !d.skipIssued) issued += ap;
+      // A charged-back policy still issued, so it still counts toward the month
+      // it issued in -- same rule as Deals & PNL and the owner hub. Only the
+      // commission side is affected by a chargeback, and this is AP.
+      if ((d.status === "Issued" || d.status === "Chargeback") && !d.skipIssued) issued += ap;
     });
     return { submitted: submitted, issued: issued, n: n };
   }
