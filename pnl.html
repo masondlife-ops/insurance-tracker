@@ -26,7 +26,7 @@
     url: "https://bdydjbfuocxoaodeesgw.supabase.co",
     anonKey: "sb_publishable_azBoNPTEiiW0YvgWCakh3A_VzZjCdIT",
     // Set to true to hide self-signup (accounts then created by the owner in Supabase)
-    inviteOnly: false
+    inviteOnly: true
   };
 
   // Apply a saved theme choice before first paint to avoid a flash
@@ -2101,8 +2101,111 @@
         morePopEl.classList.add("in-settings");
         morePopEl.classList.remove("show");
         wrap.appendChild(morePopEl);
+        renderSnapshots(wrap);
       }
     });
+  }
+
+  /* ---------- automatic backups ----------
+
+     The database takes a snapshot of every agent's data overnight and keeps
+     thirty days of them. This is the part that makes that useful: a list of
+     the dates, and a way back to one. Exporting a file is still there, but
+     nothing now depends on remembering to do it.
+
+     Read-only until you pick one, and a restore asks first, because it
+     replaces everything rather than merging -- the same contract as the file
+     restore above. */
+  var SNAP_TABLE = "pnl_state_backup";
+
+  function fmtSnapWhen(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) return String(iso || "").slice(0, 10);
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) +
+           " " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+
+  function renderSnapshots(wrap) {
+    var box = document.createElement("div");
+    box.style.cssText = "margin-top:14px;padding-top:12px;border-top:1px solid var(--border);";
+    var head = document.createElement("div");
+    head.textContent = "Automatic backups";
+    head.style.cssText = "font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:6px;";
+    box.appendChild(head);
+
+    var note = document.createElement("div");
+    note.style.cssText = "font-size:12px;color:var(--text-muted);line-height:1.5;";
+    box.appendChild(note);
+    wrap.appendChild(box);
+
+    if (!cloudOn || !sb || !cloudUser) {
+      note.textContent = "Log in to see the overnight backups of your data.";
+      return;
+    }
+    note.textContent = "Looking for your backups\u2026";
+
+    sb.from(SNAP_TABLE).select("id,taken_at,label")
+      .eq("user_id", cloudUser.id)
+      .order("taken_at", { ascending: false })
+      .limit(40)
+      .then(function (res) {
+        if (res.error) {
+          /* Most likely the read policy has not been added yet. Say which,
+             rather than leaving a dead box on the panel. */
+          note.textContent = "Couldn't read your backups: " + res.error.message;
+          return;
+        }
+        var rows = res.data || [];
+        if (!rows.length) {
+          note.textContent = "No backups yet. The first one is taken overnight.";
+          return;
+        }
+        note.textContent = rows.length + (rows.length === 1 ? " backup" : " backups") +
+          " \u00b7 newest " + fmtSnapWhen(rows[0].taken_at);
+
+        var row = document.createElement("div");
+        row.style.cssText = "display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;";
+        var sel = document.createElement("select");
+        sel.className = "hs-input";
+        sel.setAttribute("aria-label", "Backup to restore");
+        rows.forEach(function (r) {
+          var o = document.createElement("option");
+          o.value = r.id;
+          o.textContent = fmtSnapWhen(r.taken_at);
+          sel.appendChild(o);
+        });
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "hs-btn";
+        btn.textContent = "Restore this one";
+        btn.onclick = function () {
+          var when = sel.options[sel.selectedIndex].textContent;
+          if (!confirm("Replace all of your current data with the backup from " + when +
+                       "?\n\nThis cannot be undone from here, so export a copy first if you are unsure."))
+            return;
+          btn.disabled = true;
+          btn.textContent = "Restoring\u2026";
+          sb.from(SNAP_TABLE).select("data").eq("id", sel.value)
+            .eq("user_id", cloudUser.id).maybeSingle()
+            .then(function (r2) {
+              if (r2.error) throw r2.error;
+              if (!r2.data || !r2.data.data) throw new Error("that backup is empty");
+              state = migrate(r2.data.data);
+              save(true);              // pushes to the cloud as well
+              render();
+              btn.textContent = "Restored";
+              if (window.HubSettings) HubSettings.close();
+            })
+            .catch(function (e) {
+              btn.disabled = false;
+              btn.textContent = "Restore this one";
+              alert("Couldn't restore that backup: " + (e && e.message ? e.message : e));
+            });
+        };
+        row.appendChild(sel);
+        row.appendChild(btn);
+        box.appendChild(row);
+      });
   }
 
   /* ---------- cloud sync (optional) ---------- */
@@ -2322,7 +2425,9 @@
       var pass = $("authPass").value;
       $("authErr").textContent = "";
       $("authSubmit").disabled = true;
-      var op = authMode === "signin"
+      var op = /* Invite-only: never fall through to signUp, even if the mode were
+         somehow set to it. Supabase refuses it server-side too. */
+      (authMode === "signin" || (window.HUB_CLOUD && window.HUB_CLOUD.inviteOnly))
         ? sb.auth.signInWithPassword({ email: email, password: pass })
         : sb.auth.signUp({ email: email, password: pass });
       op.then(function (res) {

@@ -19,7 +19,7 @@
     url: "https://bdydjbfuocxoaodeesgw.supabase.co",
     anonKey: "sb_publishable_azBoNPTEiiW0YvgWCakh3A_VzZjCdIT",
     // Set to true to hide self-signup (accounts then created by the owner in Supabase)
-    inviteOnly: false
+    inviteOnly: true
   };
   try {
     var savedTheme = localStorage.getItem("agentHub.theme.v1");
@@ -1144,7 +1144,9 @@
       ev.preventDefault();
       var email = $("authEmail").value.trim(), pass = $("authPass").value;
       $("authErr").textContent = ""; $("authSubmit").disabled = true;
-      var op = authMode === "signin" ? sb.auth.signInWithPassword({ email: email, password: pass }) : sb.auth.signUp({ email: email, password: pass });
+      var op = /* Invite-only: never fall through to signUp, even if the mode were
+         somehow set to it. Supabase refuses it server-side too. */
+      (authMode === "signin" || (window.HUB_CLOUD && window.HUB_CLOUD.inviteOnly)) ? sb.auth.signInWithPassword({ email: email, password: pass }) : sb.auth.signUp({ email: email, password: pass });
       op.then(function (res) {
         $("authSubmit").disabled = false;
         if (res.error) { $("authErr").textContent = res.error.message; return; }

@@ -23,8 +23,6 @@
   var ANNI_WINDOW = 90;      // days ahead to look for policy anniversaries
   var SOON_DAYS = 7;
 
-  var PACKET_DAYS = 14;
-
   function state() { return S.state; }
   function stored() { return state().events || []; }
 
@@ -57,37 +55,95 @@
   }
   function effectiveDate(d) { return d.issuedDate || d.date || ""; }
 
-  /* The two automatic follow-ups can be switched off. They suit an agent who
-     works a service calendar and are noise to one who doesn't, and with a big
-     book the packet reminders alone can bury the things actually typed in.
-     Off hides them; it deletes nothing, and anything already ticked, edited or
-     scheduled by hand is a saved record and stays either way. */
-  var AUTO_PREF = "autoFollowUps";
-  function autoOn() {
-    if (!window.HubPrefs) return true;
-    return HubPrefs.get(AUTO_PREF, true) !== false;
+  /* ---------- the rules behind the automatic follow-ups ----------
+
+     Kept as a list rather than as code, so the two that ship can be switched
+     off or deleted and you can write your own. Stored in prefs, which means
+     the calendar reads the same on the phone as on the laptop.
+
+     The built-in ids are "packet" and "review" and must stay that way: an item
+     already ticked or edited was saved under auto:packet:<deal>, and changing
+     the id would orphan that record and bring the follow-up back from the
+     dead. */
+  var RULES_PREF = "autoRules";
+  var BUILTIN = [
+    { id: "packet", name: "Policy packet", after: 14, unit: "days",  only: "",    on: true, builtin: true },
+    // Indexed only -- a plain UL does not get one.
+    { id: "review", name: "Yearly review", after: 1,  unit: "years", only: "IUL", on: true, builtin: true }
+  ];
+
+  function cloneBuiltin() {
+    return BUILTIN.map(function (r) {
+      var c = {}; Object.keys(r).forEach(function (k) { c[k] = r[k]; }); return c;
+    });
+  }
+
+  /* Absent means "never touched": the two built-ins apply. An empty ARRAY is a
+     deliberate choice -- someone deleted them all -- and is respected. */
+  function rules() {
+    var v = window.HubPrefs ? HubPrefs.get(RULES_PREF, null) : null;
+    if (!Array.isArray(v)) return cloneBuiltin();
+    return v.filter(function (r) { return r && r.id && r.name; });
+  }
+  function saveRules(list) {
+    if (window.HubPrefs) HubPrefs.set(RULES_PREF, list);
+  }
+
+  function addMonths(ds, n) {
+    var d = dayVal(ds);
+    if (!d) return null;
+    var day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + n);
+    /* Clamp rather than roll over: 31 Jan plus one month is the end of
+       February, not the 3rd of March. */
+    var last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, last));
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") +
+           "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function applyRule(r, eff) {
+    var n = Math.round(Number(r.after) || 0);
+    if (!n) return null;
+    if (r.unit === "years") return addYears(eff, n);
+    if (r.unit === "months") return addMonths(eff, n);
+    return addDays(eff, n);
+  }
+
+  /* Roughly how far out a rule schedules, in days. Only used to decide whether
+     an item should stay out of sight until its month comes round. */
+  function ruleReach(r) {
+    var n = Math.round(Number(r.after) || 0);
+    if (r.unit === "years") return n * 365;
+    if (r.unit === "months") return n * 30;
+    return n;
+  }
+  function ruleWhen(r) {
+    var n = Math.round(Number(r.after) || 0);
+    var u = r.unit === "years" ? "year" : r.unit === "months" ? "month" : "day";
+    return n + " " + u + (n === 1 ? "" : "s") + " after the policy takes effect";
   }
 
   function autoEvents() {
-    if (!autoOn()) return [];
+    var live = rules().filter(function (r) { return r.on !== false; });
+    if (!live.length) return [];
     var out = [];
     (state().deals || []).forEach(function (d) {
       if (d.status === "Declined" || d.status === "Cancelled") return;
       var eff = effectiveDate(d);
       if (!eff) return;
       var what = [d.carrier, d.policy].filter(Boolean).join(" \u00b7 ");
-
-      var packet = addDays(eff, PACKET_DAYS);
-      if (packet) out.push({ id: autoId("packet", d.id), date: packet, type: "Policy packet",
-                             client: d.client || "", note: what, done: false, auto: true });
-
-      // Indexed only, as asked -- a plain UL does not get one.
       var type = window.PolicyType ? PolicyType.forDeal(d) : null;
-      if (type === "IUL") {
-        var review = addYears(eff, 1);
-        if (review) out.push({ id: autoId("review", d.id), date: review, type: "Yearly review",
-                               client: d.client || "", note: what, done: false, auto: true });
-      }
+
+      live.forEach(function (r) {
+        if (r.only && type !== r.only) return;
+        var when = applyRule(r, eff);
+        if (!when) return;
+        out.push({ id: autoId(r.id, d.id), date: when, type: r.name,
+                   client: d.client || "", note: what, done: false,
+                   auto: true, far: ruleReach(r) >= 180 });
+      });
     });
     return out;
   }
@@ -101,7 +157,10 @@
      when you can actually act on one. Anything touched by hand is exempt: if
      you scheduled or edited it yourself, you meant to see it. */
   function hiddenUntilItsMonth(e) {
-    if (!e.auto || e.type !== "Yearly review") return false;
+    /* Keyed on how far out the rule reaches rather than on what it is called,
+       so a rule you write yourself for a year out behaves the same way the
+       built-in review does. */
+    if (!e.auto || !e.far) return false;
     return String(e.date || "").slice(0, 7) > todayStr().slice(0, 7);
   }
 
@@ -405,26 +464,144 @@
     $("evDelete").style.display = e ? "" : "none";
   }
 
+  /* ---------- the automatic follow-ups sheet ---------- */
+
+  function openAuto() {
+    renderRules();
+    $("autoScrim").classList.add("show");
+    $("autoSheet").classList.add("show");
+  }
+  function closeAuto() {
+    $("autoScrim").classList.remove("show");
+    $("autoSheet").classList.remove("show");
+  }
+
+  function renderRules() {
+    var list = rules();
+    var host = $("autoRuleList");
+    if (!host) return;
+    host.innerHTML = "";
+    $("autoRuleEmpty").style.display = list.length ? "none" : "";
+
+    list.forEach(function (r) {
+      var row = document.createElement("div");
+      row.className = "ev-row";
+      row.style.cssText = "display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);";
+
+      var box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = r.on !== false;
+      box.style.cssText = "width:15px;height:15px;cursor:pointer;flex:none;";
+      box.setAttribute("aria-label", "Switch " + r.name + " on or off");
+      box.onchange = function () {
+        var next = rules().map(function (x) {
+          if (x.id !== r.id) return x;
+          var c = {}; Object.keys(x).forEach(function (k) { c[k] = x[k]; });
+          c.on = box.checked;
+          return c;
+        });
+        saveRules(next);
+        renderRules();
+        render();
+      };
+      row.appendChild(box);
+
+      var mid = document.createElement("div");
+      mid.style.cssText = "flex:1;min-width:0;";
+      var nm = document.createElement("div");
+      nm.textContent = r.name;
+      nm.style.cssText = "font-weight:600;" + (r.on === false ? "opacity:.5;" : "");
+      var sub = document.createElement("div");
+      sub.className = "hint";
+      sub.textContent = ruleWhen(r) + (r.only ? " \u00b7 " + r.only + " only" : "") +
+                        (r.on === false ? " \u00b7 off" : "");
+      mid.appendChild(nm);
+      mid.appendChild(sub);
+      row.appendChild(mid);
+
+      var del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn small secondary";
+      del.textContent = "Delete";
+      del.onclick = function () {
+        if (!confirm("Delete the \u201c" + r.name + "\u201d follow-up?\n\nIt will stop putting anything new on the calendar. Items you have already ticked or edited stay."))
+          return;
+        saveRules(rules().filter(function (x) { return x.id !== r.id; }));
+        renderRules();
+        render();
+      };
+      row.appendChild(del);
+      host.appendChild(row);
+    });
+  }
+
+  function wireAutoRules() {
+    var btn = $("autoRulesBtn");
+    if (!btn) return;
+    btn.addEventListener("click", openAuto);
+    $("autoClose").addEventListener("click", closeAuto);
+    $("autoScrim").addEventListener("click", closeAuto);
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && $("autoSheet").classList.contains("show")) closeAuto();
+    });
+
+    // Policy types come from the shared module, so this list never drifts
+    // from the ones the app can actually recognise.
+    var only = $("ar-only");
+    if (only && window.PolicyType) {
+      PolicyType.TYPES.forEach(function (t) {
+        var o = document.createElement("option");
+        o.value = t; o.textContent = t + " only";
+        only.appendChild(o);
+      });
+    }
+
+    $("autoForm").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var name = $("ar-name").value.trim();
+      var after = Math.round(Number($("ar-after").value) || 0);
+      if (!name || after < 1) return;
+      var list = rules();
+      list.push({
+        /* Random, and never one of the built-in ids, so adding a rule can't
+           collide with a deleted one's saved items. */
+        id: "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        name: name, after: after, unit: $("ar-unit").value,
+        only: $("ar-only").value, on: true
+      });
+      saveRules(list);
+      $("ar-name").value = "";
+      $("ar-after").value = "30";
+      renderRules();
+      render();
+    });
+
+    $("autoRestore").addEventListener("click", function () {
+      var have = {};
+      var list = rules();
+      list.forEach(function (r) { have[r.id] = 1; });
+      var added = 0;
+      cloneBuiltin().forEach(function (b) { if (!have[b.id]) { list.unshift(b); added++; } });
+      if (!added) { alert("Both built-in follow-ups are already here."); return; }
+      saveRules(list);
+      renderRules();
+      render();
+    });
+
+    if (window.HubPrefs && HubPrefs.onChange) {
+      // another device edited the rules
+      HubPrefs.onChange(function (key) {
+        if (key && key !== RULES_PREF) return;
+        if ($("autoSheet").classList.contains("show")) renderRules();
+        render();
+      });
+    }
+  }
+
   function wire() {
     $("addEventBtn").addEventListener("click", function () { fill(null, null); openSheet(); });
 
-    /* Saved as a preference rather than per device, so the calendar looks the
-       same on the phone as on the laptop. */
-    var autoBox = $("autoFollowUps");
-    if (autoBox) {
-      autoBox.checked = autoOn();
-      autoBox.addEventListener("change", function () {
-        if (window.HubPrefs) HubPrefs.set(AUTO_PREF, autoBox.checked ? undefined : false);
-        render();
-      });
-      if (window.HubPrefs && HubPrefs.onChange) {
-        // another device flipped it
-        HubPrefs.onChange(function (key) {
-          if (key && key !== AUTO_PREF) return;
-          if (autoBox.checked !== autoOn()) { autoBox.checked = autoOn(); render(); }
-        });
-      }
-    }
+    wireAutoRules();
     $("evClose").addEventListener("click", closeSheet);
     $("evScrim").addEventListener("click", closeSheet);
     document.addEventListener("keydown", function (ev) {

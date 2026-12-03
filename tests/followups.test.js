@@ -1,4 +1,4 @@
-/* The automatic follow-ups switch on the Requirements page.
+/* The automatic follow-up RULES on the Requirements page.
    Run:  node tests/followups.test.js
 
    Lifts the real functions out of dashboard.js so the test exercises the
@@ -16,17 +16,52 @@ function lift(name) {
   }
   throw new Error('unbalanced: ' + name);
 }
-const AUTO_PREF_SRC = SRC.match(/var AUTO_PREF = "[^"]+";/)[0];
+function liftVar(decl) {
+  const m = SRC.match(new RegExp('var ' + decl + ' = [\\s\\S]*?\\n  \\];'));
+  if (!m) throw new Error('not found: ' + decl);
+  return m[0];
+}
 
 let stored = {};
-global.window = {};
-global.HubPrefs = {
+let deals = [];
+const prefsShim = {
   get: (k, d) => (k in stored ? stored[k] : d),
   set: (k, v) => { if (v === undefined) delete stored[k]; else stored[k] = v; }
 };
+/* The source reads window.HubPrefs and calls PolicyType bare, so the shim has
+   to satisfy both spellings the way a browser does. */
+function setTypes(pt) { global.PolicyType = pt; global.window.PolicyType = pt; }
+global.window = { HubPrefs: prefsShim };
+global.HubPrefs = prefsShim;
+setTypes(null);
 
-eval(AUTO_PREF_SRC);
-eval(lift('autoOn'));
+// --- the pieces under test, taken from source ---
+eval(SRC.match(/var RULES_PREF = "[^"]+";/)[0]);
+eval(liftVar('BUILTIN'));
+eval(lift('cloneBuiltin'));
+eval(lift('rules'));
+eval(lift('saveRules'));
+eval(lift('addMonths'));
+eval(lift('applyRule'));
+eval(lift('ruleReach'));
+eval(lift('ruleWhen'));
+eval(lift('autoEvents'));
+eval(lift('hiddenUntilItsMonth'));
+eval(lift('autoId'));
+eval(lift('addDays'));
+eval(lift('addYears'));
+eval(lift('effectiveDate'));
+
+// the two helpers autoEvents leans on that live elsewhere in the file
+function dayVal(ds) {
+  const p = String(ds || '').slice(0, 10).split('-');
+  if (p.length !== 3) return null;
+  const d = new Date(+p[0], +p[1] - 1, +p[2]);
+  return isNaN(d) ? null : d;
+}
+function state() { return { deals: deals }; }
+const NOW = '2026-12-03';
+function todayStr() { return NOW; }
 
 let fail = 0;
 function t(name, got, want) {
@@ -35,32 +70,106 @@ function t(name, got, want) {
   if (!ok) fail++;
 }
 
-console.log('1. on unless you turn it off');
+console.log('1. the built-ins apply until someone says otherwise');
 stored = {};
-t('a fresh account gets the follow-ups', autoOn(), true);
-global.window.HubPrefs = global.HubPrefs;
-stored = { autoFollowUps: false };
-t('off when switched off', autoOn(), false);
-stored = { autoFollowUps: true };
-t('on when switched back on', autoOn(), true);
+t('two rules out of the box', rules().length, 2);
+t('the packet one is first', rules()[0].id, 'packet');
+t('and it is 14 days', rules()[0].after, 14);
+t('the review one is a year', rules()[1].after + ' ' + rules()[1].unit, '1 years');
+t('and indexed only', rules()[1].only, 'IUL');
+t('both start on', rules().every(r => r.on !== false), true);
 
-console.log('2. turning it back on clears the preference rather than storing true');
-stored = { autoFollowUps: false };
-HubPrefs.set('autoFollowUps', undefined);
-t('the key is gone', 'autoFollowUps' in stored, false);
-t('so it reads as on again', autoOn(), true);
+console.log('2. a stored list wins, including an empty one');
+stored = { autoRules: [] };
+t('deleting them all is respected, not undone', rules().length, 0);
+t('so nothing is scheduled', autoEvents().length, 0);
+stored = { autoRules: [{ id: 'x', name: 'Call', after: 3, unit: 'days', on: true }] };
+t('one custom rule reads back', rules().length, 1);
+stored = { autoRules: [{ id: 'x' }, { name: 'no id' }, { id: 'y', name: 'ok', after: 1, unit: 'days' }] };
+t('junk rows are dropped', rules().length, 1);
 
-console.log('3. nothing stored but a junk value still behaves');
-stored = { autoFollowUps: 'nope' };
-t('only an explicit false switches it off', autoOn(), true);
-stored = { autoFollowUps: 0 };
-t('and zero is not false enough either', autoOn(), true);
+console.log('3. the built-in ids must not change');
+t('packet id', BUILTIN[0].id, 'packet');
+t('review id', BUILTIN[1].id, 'review');
+t('an item keeps its old saved key', autoId('packet', 'd1'), 'auto:packet:d1');
 
-console.log('4. with no prefs module at all it stays on');
-const keep = global.window.HubPrefs;
-global.window.HubPrefs = undefined;
-t('never hides the follow-ups because prefs failed to load', autoOn(), true);
-global.window.HubPrefs = keep;
+console.log('4. dates');
+t('14 days on from the 3rd', applyRule({ after: 14, unit: 'days' }, '2026-12-03'), '2026-12-17');
+t('a year on', applyRule({ after: 1, unit: 'years' }, '2026-12-03'), '2027-12-03');
+t('one month on', applyRule({ after: 1, unit: 'months' }, '2026-01-15'), '2026-02-15');
+t('31 Jan plus a month clamps to the end of Feb', applyRule({ after: 1, unit: 'months' }, '2026-01-31'), '2026-02-28');
+t('and in a leap year', applyRule({ after: 1, unit: 'months' }, '2028-01-31'), '2028-02-29');
+t('six months crosses the year', applyRule({ after: 6, unit: 'months' }, '2026-10-15'), '2027-04-15');
+t('zero schedules nothing', applyRule({ after: 0, unit: 'days' }, '2026-12-03'), null);
+t('and so does a blank date', applyRule({ after: 5, unit: 'days' }, ''), null);
 
-console.log('\n' + (fail ? fail + ' FAILING' : 'all pass'));
+console.log('5. what reaches far enough to stay out of sight');
+t('14 days is near', ruleReach({ after: 14, unit: 'days' }) >= 180, false);
+t('a year is far', ruleReach({ after: 1, unit: 'years' }) >= 180, true);
+t('six months is far', ruleReach({ after: 6, unit: 'months' }) >= 180, true);
+t('three months is near', ruleReach({ after: 3, unit: 'months' }) >= 180, false);
+t('a far item in a later month is hidden', hiddenUntilItsMonth({ auto: true, far: true, date: '2027-12-03' }), true);
+t('a far item in this month shows', hiddenUntilItsMonth({ auto: true, far: true, date: '2026-12-20' }), false);
+t('a near item always shows', hiddenUntilItsMonth({ auto: true, far: false, date: '2027-12-03' }), false);
+t('something you typed yourself always shows', hiddenUntilItsMonth({ auto: false, far: true, date: '2027-12-03' }), false);
+
+console.log('6. what the rules put on the calendar');
+setTypes({ TYPES: ['Whole Life', 'Term', 'IUL', 'UL'], forDeal: d => d.type || null });
+stored = {};
+deals = [
+  { id: 'd1', client: 'C1', carrier: 'Foresters', policy: 'Strong Foundation', status: 'Issued', issuedDate: '2026-11-01', type: 'Whole Life' },
+  { id: 'd2', client: 'C2', carrier: 'Transamerica', policy: 'FFIUL', status: 'Issued', issuedDate: '2026-11-01', type: 'IUL' }
+];
+let ev = autoEvents();
+t('a packet for each deal, a review only for the indexed one', ev.length, 3);
+t('the packet lands 14 days on', ev.filter(e => e.type === 'Policy packet')[0].date, '2026-11-15');
+t('the review a year on', ev.filter(e => e.type === 'Yearly review')[0].date, '2027-11-01');
+t('the review belongs to the IUL', ev.filter(e => e.type === 'Yearly review')[0].id, 'auto:review:d2');
+t('the review is marked far', ev.filter(e => e.type === 'Yearly review')[0].far, true);
+t('the packet is not', ev.filter(e => e.type === 'Policy packet')[0].far, false);
+
+console.log('7. a dead deal schedules nothing');
+deals = [{ id: 'd3', status: 'Declined', issuedDate: '2026-11-01', type: 'IUL' },
+         { id: 'd4', status: 'Cancelled', issuedDate: '2026-11-01', type: 'IUL' }];
+t('declined and cancelled are both left alone', autoEvents().length, 0);
+
+console.log('8. switching one off');
+deals = [{ id: 'd1', status: 'Issued', issuedDate: '2026-11-01', type: 'IUL' }];
+stored = { autoRules: [
+  { id: 'packet', name: 'Policy packet', after: 14, unit: 'days', only: '', on: false },
+  { id: 'review', name: 'Yearly review', after: 1, unit: 'years', only: 'IUL', on: true }
+] };
+ev = autoEvents();
+t('only the one still on schedules', ev.length, 1);
+t('and it is the review', ev[0].type, 'Yearly review');
+
+console.log('9. a rule of your own');
+stored = { autoRules: [{ id: 'u1', name: 'Check-up call', after: 90, unit: 'days', only: '', on: true }] };
+ev = autoEvents();
+t('it schedules off the effective date', ev[0].date, '2027-01-30');
+t('under its own id', ev[0].id, 'auto:u1:d1');
+t('carrying the name you gave it', ev[0].type, 'Check-up call');
+stored = { autoRules: [{ id: 'u2', name: 'Term review', after: 2, unit: 'years', only: 'Term', on: true }] };
+t('a type filter that does not match schedules nothing', autoEvents().length, 0);
+stored = { autoRules: [{ id: 'u3', name: 'IUL look', after: 2, unit: 'years', only: 'IUL', on: true }] };
+t('one that does, does', autoEvents().length, 1);
+
+console.log('10. the effective date is the issue date, falling back to written');
+t('issue date wins', effectiveDate({ issuedDate: '2026-11-01', date: '2026-10-01' }), '2026-11-01');
+t('written date as a fallback', effectiveDate({ date: '2026-10-01' }), '2026-10-01');
+deals = [{ id: 'd9', status: 'Issued', type: 'IUL' }];
+t('no date at all schedules nothing', autoEvents().length, 0);
+
+console.log('11. how a rule reads back to you');
+t('plural', ruleWhen({ after: 14, unit: 'days' }), '14 days after the policy takes effect');
+t('singular', ruleWhen({ after: 1, unit: 'years' }), '1 year after the policy takes effect');
+t('months', ruleWhen({ after: 6, unit: 'months' }), '6 months after the policy takes effect');
+
+console.log('12. prefs missing entirely');
+global.window = {};
+global.HubPrefs = null;
+setTypes(null);
+t('falls back to the built-ins rather than throwing', rules().length, 2);
+
+console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
 process.exit(fail ? 1 : 0);
