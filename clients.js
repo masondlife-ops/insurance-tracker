@@ -177,6 +177,26 @@
 
   /* ---------- policies, by month ---------- */
 
+  /* The debt pool, rebuilt from the whole book. Cheap enough to do per render
+     and far safer than caching it: the balance depends on the order of every
+     deal, so a stale copy is a wrong payout figure. */
+  function debtView() {
+    if (!window.HubDebt) return null;
+    try { return HubDebt.forDeals(state().deals); } catch (e) { return null; }
+  }
+
+  /* Commission, and -- only when a carrier balance took a bite out of it --
+     what actually paid. The earned figure never changes; that is the whole
+     point of keeping the two apart. */
+  function comCell(d, view) {
+    var base = money(d.com);
+    if (!view) return base;
+    var e = view.byId[HubDebt.dealEventId(d)];
+    if (!e || e.applied <= 0.005) return base;
+    return base + '<span class="com-net">pays ' + money(e.net) +
+           " · " + money(e.applied) + " to debt</span>";
+  }
+
   function renderMonthDeals() {
     var ds = state().deals
       .filter(function (d) { return String(d.date || "").slice(0, 7) === dealMonth; })
@@ -187,6 +207,7 @@
     var ap = sum(ds, function (d) { return d.ap; });
     var com = sum(ds, function (d) { return d.com; });
 
+    var view = debtView();
     $("monthDealBody").innerHTML = ds.map(function (d) {
       return '<tr data-open-deal="' + esc(d.id) + '">' +
         "<td>" + fmtDay(d.date) + "</td>" +
@@ -195,7 +216,7 @@
         "<td>" + typeCell(d) + "</td>" +
         "<td>" + esc(d.policyNumber || "—") + "</td>" +
         '<td class="num">' + money(d.ap) + "</td>" +
-        '<td class="num">' + money(d.com) + "</td>" +
+        '<td class="num">' + comCell(d, view) + "</td>" +
         "<td>" + esc(d.status || "—") + paidTick(d) + "</td>" +
         '<td><button type="button" class="btn secondary small" data-edit-deal="' + esc(d.id) + '">Edit</button></td>' +
       "</tr>";
@@ -288,9 +309,29 @@
      showed six of these fields and the rest -- face, monthly, commission, lead,
      issued date, the policy's own notes -- could only be seen by reopening the
      edit sheet. */
-  function policyBlock(d) {
+  function policyBlock(d, view) {
     var com = row("Commission", d.com == null ? "" : money(d.com) +
       (d.comBalance ? "  (" + money(d.comBalance) + " balance to come)" : ""));
+
+    // What the carrier actually released on this one, when a balance was owed.
+    var paid = "";
+    if (view) {
+      var e = view.byId[HubDebt.dealEventId(d)];
+      if (e && e.applied > 0.005) {
+        paid = row("Paid out", money(e.net) + "  (" + money(e.applied) +
+                   " held back against " + (d.carrier || "the carrier") + " debt)");
+      }
+    }
+
+    // A chargeback is the debt's origin, so the record has to show it or the
+    // balance on the P&L page has nothing explaining it.
+    var cb = "";
+    if (d.status === "Chargeback" && window.HubDebt) {
+      var amt = HubDebt.chargebackAmount(d);
+      cb = row("Charged back", (d.cbDate ? fmtDay(d.cbDate) + " · " : "") +
+               money(amt) + " of debt with " + (d.carrier || "the carrier"));
+    }
+
     var kv =
       row("Policy no.", d.policyNumber) +
       row("Annual premium", d.ap == null ? "" : money(d.ap)) +
@@ -298,6 +339,8 @@
       row("Face amount", d.face == null ? "" : money(d.face)) +
       row("Monthly", d.monthly == null ? "" : money(d.monthly)) +
       com +
+      paid +
+      cb +
       row("Lead type", d.lead) +
       row("Issued", d.issuedDate ? fmtDay(d.issuedDate) : "") +
       (d.reqs ? "<dt>Requirements</dt><dd>Outstanding</dd>" : "");
@@ -334,7 +377,9 @@
     var age = c.dob ? ageFrom(c.dob) : null;
 
     var policies = ds.length
-      ? ds.map(policyBlock).join("")
+      ? (function (v) {
+          return ds.map(function (d) { return policyBlock(d, v); }).join("");
+        })(debtView())
       : '<div class="empty">No policies yet. Use Add policy to log one.</div>';
 
     var beneficiaries = bens.length
@@ -640,6 +685,36 @@
     if (!show) $("x-target").value = "";
   }
 
+  /* The chargeback fields only make sense on a charged-back policy, and the
+     note has to say what the debt does -- a number in a box called "amount
+     charged back" doesn't tell you the carrier is about to withhold it from
+     your next deal. */
+  function syncChargebackFields() {
+    var on = $("x-status").value === "Chargeback";
+    var df = $("xCbDateField"), af = $("xCbAmountField");
+    if (!df || !af) return;
+    df.hidden = !on;
+    af.hidden = !on;
+    if (!on) { $("x-cb-date").value = ""; $("x-cb-amount").value = ""; }
+    else if (!$("x-cb-date").value) {
+      $("x-cb-date").value = $("x-issued-date").value || $("x-date").value || todayStr();
+    }
+    syncChargebackNote();
+  }
+
+  function syncChargebackNote() {
+    var el = $("xCbNote");
+    if (!el || $("x-status").value !== "Chargeback") { if (el) el.textContent = ""; return; }
+    var typed = num($("x-cb-amount").value);
+    var com = num($("x-com").value) || 0;
+    var amt = typed != null ? Math.abs(typed) : com;
+    var carrier = $("x-carrier").value.trim();
+    if (!amt) { el.textContent = "no debt — nothing to write off"; el.className = "com-note"; return; }
+    el.textContent = "adds " + money(amt) + " of debt" + (carrier ? " with " + carrier : "") +
+      " · comes off your next " + (carrier || "carrier") + " commission";
+    el.className = "com-note";
+  }
+
   function recalcCommission() {
     var noteEl = $("xComNote");
     if (!window.CompCalc) return;
@@ -699,9 +774,12 @@
     $("x-notes").value = d ? d.notes || "" : "";
     $("x-paid").checked = !!(d && d.paid);
     $("x-reqs").checked = !!(d && d.reqs);
+    $("x-cb-date").value = d ? d.cbDate || "" : "";
+    $("x-cb-amount").value = d && d.cbAmount != null ? d.cbAmount : "";
 
     refreshDealLists();
     syncTargetField();
+    syncChargebackFields();
     syncPolicyType();
     recalcCommission();
   }
@@ -716,6 +794,7 @@
     if (!touched) return null;
 
     var adv = num($("x-com").value);
+    var cb = $("x-status").value === "Chargeback";
     // The balance above the advance cap is still owed, just paid as the
     // client pays, so it is kept on the deal rather than thrown away.
     var balance = (adv != null && pendingFull != null && pendingFull > adv)
@@ -740,7 +819,11 @@
       issuedDate: $("x-issued-date").value,
       notes: $("x-notes").value.trim(),
       paid: $("x-paid").checked,
-      reqs: $("x-reqs").checked
+      reqs: $("x-reqs").checked,
+      // Blank means "the whole advance" rather than zero, so it is stored as
+      // null and HubDebt falls back to the commission. An explicit 0 is kept.
+      cbDate: cb ? ($("x-cb-date").value || "") : "",
+      cbAmount: cb ? num($("x-cb-amount").value) : null
     };
   }
 
@@ -784,6 +867,9 @@
     $("x-com").addEventListener("input", function () { comAutoFilled = false; });
     // Choosing a type by hand means you meant it; stop overwriting it.
     $("x-type").addEventListener("change", function () { typeAutoFilled = "locked"; });
+    $("x-status").addEventListener("change", syncChargebackFields);
+    $("x-cb-amount").addEventListener("input", syncChargebackNote);
+    $("x-carrier").addEventListener("input", syncChargebackNote);
 
     $("dealDelete").addEventListener("click", function () {
       var id = dealEditingId;

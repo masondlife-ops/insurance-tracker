@@ -276,6 +276,7 @@
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; font-size: 14px; }
   .kv dt { color: var(--text-muted); white-space: nowrap; }
   .kv dd { margin: 0; overflow-wrap: anywhere; }
+  .com-net { display: block; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
   .note-body { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); }
 
   /* One policy, in full. Separated by a rule rather than nested cards, so a
@@ -479,7 +480,16 @@
           <select id="x-status">
             <option>Submitted</option><option>Approved</option><option>Issued</option>
             <option>Active</option><option>Pending</option><option>Declined</option><option>Cancelled</option>
+            <option>Chargeback</option>
           </select>
+        </div>
+        <!-- Only shown once the status is Chargeback: a clawback is a debt with
+             that carrier, and the carrier withholds later commission until it
+             is square. Defaults to the whole advance, which is the worst case. -->
+        <div class="field" id="xCbDateField" hidden><label for="x-cb-date">Charged back on</label><input type="date" id="x-cb-date"></div>
+        <div class="field grow" id="xCbAmountField" hidden><label for="x-cb-amount">Amount charged back ($)</label>
+          <div class="com-row"><input type="number" id="x-cb-amount" class="narrow" min="0" step="0.01" placeholder="full advance">
+          <span class="com-note" id="xCbNote"></span></div>
         </div>
         <div class="field"><label for="x-lead">Lead type</label><input type="text" id="x-lead" class="wide" list="xLeadList" placeholder="Goat aged $3" autocomplete="off"></div>
         <div class="field"><label for="x-issued-date">Issued date <span style="color:var(--text-muted)">(optional)</span></label><input type="date" id="x-issued-date"></div>
@@ -506,8 +516,9 @@
 <script src="comp-calc.js"></script>
 <script src="hub-contract.js"></script>
 <script src="policy-type.js?v=3"></script>
+<script src="hub-debt.js?v=1"></script>
 <script src="hub-store.js?v=2"></script>
-<script src="clients.js?v=18"></script>
+<script src="clients.js?v=19"></script>
 <script src="hub-branding.js"></script>
 <script src="hub-prefs.js"></script>
 <script src="hub-settings.js"></script>

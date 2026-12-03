@@ -147,6 +147,15 @@
   .status-chip.issued { background: var(--good-soft); color: var(--good); }
   .status-chip.declined, .status-chip.cancelled, .status-chip.chargeback { background: var(--danger-soft); color: var(--danger); }
 
+  .debt-row { display: flex; align-items: baseline; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .debt-row:last-child { border-bottom: 0; }
+  .debt-row .dv { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--danger); }
+  .debt-row .dv.clear { color: var(--good); }
+  .debt-row .dc { font-weight: 600; min-width: 130px; }
+  .debt-row .dsub { font-size: 12px; color: var(--text-muted); }
+  .debt-row .spacer { flex: 1 1 40px; }
+  .debt-total { font-size: 13px; color: var(--text-secondary); margin-top: 12px; line-height: 1.45; }
+
   .setup { max-width: 460px; }
   .setup .field { margin-bottom: 12px; }
   .setup input { width: 100%; }
@@ -266,6 +275,15 @@
       <div class="tiles" id="agencyTiles"></div>
     </div>
 
+    <!-- Carrier debt: your own chargebacks and your agents', in one pool per
+         carrier, because the carrier nets it all against one agent number. Not
+         a month view -- a clawback stands until later commission clears it. -->
+    <div class="card" style="margin-bottom:16px" id="debtCard" hidden>
+      <h2>Carrier debt <span class="hint" id="debtHint"></span></h2>
+      <div id="debtRows"></div>
+      <div class="debt-total" id="debtNote"></div>
+    </div>
+
     <div class="card" style="margin-bottom:16px">
       <div class="card-head">
         <h2>Agency goal <span class="hint">issued AP &middot; your agents see this too</span></h2>
@@ -372,6 +390,7 @@
 <script src="../hub-outcomes.js"></script>
 <script src="../hub-outcomes-ui.js"></script>
 <script src="../hub-contract.js"></script>
+<script src="../hub-debt.js?v=1"></script>
 <script>
 (function () {
   "use strict";
@@ -461,6 +480,123 @@
     return m || { deals: [], activity: {} };
   }
 
+  /* ---------- carrier debt, yours and your agents' ----------
+
+     Deliberately not month-scoped, unlike everything else on this page: a
+     clawback from March is still owed in July, and the commission that clears
+     it may be any deal after it. So this walks every month the roll-up carries
+     rather than `currentMonth`.
+
+     Why an agent's chargeback is YOUR problem: you were advanced the override
+     on that policy too, so the carrier claws back your slice as well. When the
+     agent was only charged back part of their commission, your override is
+     clawed back in the same proportion -- the carrier is recovering unearned
+     months, and the same months were unearned for both of you.
+
+     The shadow entries the roll-up writes for cross-month issues matter here:
+     one deal can appear twice, once in its submit month and once in its issued
+     month, and counting both would double the override. Keyed by the entry that
+     actually carries the commission (skipSubmitted shadow, or the non-skipIssued
+     original), same rule the month tiles use. */
+  function debtEvents(ownerLevel) {
+    var events = [];
+
+    // Your own book, from your own tracker -- full deal records, so HubDebt
+    // derives these itself.
+    if (window.HubDebt && personalState) {
+      events = events.concat(HubDebt.fromDeals(personalState.deals || []));
+    }
+
+    if (!ownerLevel) return events;      // no spread to compute an override from
+
+    members.filter(function (m) { return m.agent_id !== user.id; }).forEach(function (m) {
+      var sum = summaries[m.agent_id];
+      var months = (sum && sum.months) || {};
+      var lvl = sum && sum.contractLevel != null ? String(sum.contractLevel) : "";
+      var depth = m.depth || 0;
+      var capLevel = m.cap_level != null ? String(m.cap_level) : null;
+      var against = depth > 0 ? capLevel : lvl;
+      if (!against) return;              // can't price an override without their level
+      var name = m.agent_name || "Agent";
+
+      Object.keys(months).forEach(function (ym) {
+        (months[ym].deals || []).forEach(function (d, i) {
+          if (!d || !d.carrier) return;
+
+          if (d.status === "Chargeback") {
+            // A chargeback is published once, in the submit month -- no shadow
+            // entry -- so there is nothing to de-duplicate here.
+            var cb = Math.abs(num(d.cbAmount) != null ? num(d.cbAmount) : (num(d.com) || 0));
+            if (!cb) return;
+            var full = overrideFor(d, against, ownerLevel);
+            if (!full) return;
+            var theirCom = num(d.com) || 0;
+            // Proportional to how much of their commission was clawed back.
+            var share = theirCom > 0 ? Math.min(1, cb / theirCom) : 1;
+            events.push({
+              id: "ovcb:" + m.agent_id + ":" + ym + ":" + i,
+              date: String(d.cbDate || d.date || "").slice(0, 10),
+              carrier: d.carrier, amount: -(full * share),
+              kind: "override", label: name
+            });
+            return;
+          }
+
+          // Only the entry that carries the commission, so a cross-month issue
+          // counted in two months doesn't earn the override twice.
+          if (d.status !== "Issued" || d.skipIssued) return;
+          var o = overrideFor(d, against, ownerLevel);
+          if (!o) return;
+          events.push({
+            id: "ov:" + m.agent_id + ":" + ym + ":" + i,
+            date: String(d.date || "").slice(0, 10),
+            carrier: d.carrier, amount: o, kind: "override", label: name
+          });
+        });
+      });
+    });
+
+    return events;
+  }
+
+  function renderDebt(ownerLevel) {
+    var card = $("debtCard");
+    if (!card || !window.HubDebt) return;
+    var res = HubDebt.build(debtEvents(ownerLevel));
+
+    if (!res.carriers.length) { card.hidden = true; return; }
+    card.hidden = false;
+
+    var outstanding = res.carriers.filter(function (p) { return p.debt > 0.005; });
+    $("debtHint").textContent = outstanding.length ? money(res.totalDebt) + " outstanding" : "all clear";
+
+    $("debtRows").innerHTML = res.carriers.map(function (p) {
+      var owed = p.debt > 0.005;
+      // Say whose chargebacks made the balance -- "Americo $1,400" with no
+      // source is a number you can't act on.
+      var who = {};
+      p.entries.forEach(function (e) { if (e.type === "chargeback") who[e.kind] = 1; });
+      var src = who.personal && who.override ? "your book and your agents'"
+              : who.override ? "your agents' chargebacks" : "your own chargebacks";
+      return '<div class="debt-row">' +
+        '<div class="dc">' + esc(p.label) + "</div>" +
+        '<div class="dv' + (owed ? "" : " clear") + '">' + (owed ? money(p.debt) + " owed" : "clear") + "</div>" +
+        '<div class="spacer"></div>' +
+        '<div class="dsub">' + (owed ? "from " + src : money(p.charged) + " charged back · written off in full") + "</div>" +
+      "</div>";
+    }).join("");
+
+    var parts = [];
+    if (outstanding.length) {
+      parts.push("Commission and override you write with " +
+        outstanding.map(function (p) { return esc(p.label); }).join(" or ") +
+        " pays out only above what is owed.");
+    }
+    if (res.applied > 0.005) parts.push(money(res.applied) + " has been written off so far.");
+    if (!ownerLevel) parts.push("Set your contract level to include override debt.");
+    $("debtNote").innerHTML = parts.join(" ");
+  }
+
   function render() {
     $("monthLabel").textContent = monthLabel(currentMonth);
     var ownerLevel = agency && agency.owner_level != null ? String(agency.owner_level) : "";
@@ -526,6 +662,8 @@
       tile("Issued AP", money(aIssued), "", "") +
       tile("Commission", money(aComm), "your agents + you", "") +
       tile("Your override", ownerLevel ? money(t.ovr) : "—", ownerLevel ? "contract level spread" : "set your contract level", ownerLevel ? "hero" : "");
+
+    try { renderDebt(ownerLevel); } catch (e) {}
 
     $("prodBody").innerHTML = rows.map(function (r) {
       return "<tr><td class=\"agent-name\">" + esc(r.name) + "</td>" +

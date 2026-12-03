@@ -1,0 +1,216 @@
+/* ============================================================================
+   hub-debt.js -- carrier debt, and what a commission actually pays out.
+
+   The thing this models: commission is advanced, so when a policy lapses early
+   the carrier claws back what it hasn't earned. That clawback doesn't arrive as
+   an invoice -- it sits as a negative balance against your agent number with
+   THAT carrier, and the carrier simply withholds your next commissions until
+   it's square. Write $1,050 on a carrier you owe $1,000 and your statement
+   shows $50.
+
+   Two measures, deliberately kept apart:
+
+     Commission earned   -- production. A charged-back deal earns $0; that's
+                            where the loss is booked, and pnl.html has always
+                            done it. Nothing here touches that.
+     Net payout          -- cash. What the carrier actually releases once the
+                            outstanding balance is written through.
+
+   They are the same loss seen twice, so they must never be summed. If you add
+   a carrier's debt to a P&L that has already zeroed the charged-back deal, you
+   have charged yourself twice for one lapse.
+
+   Derived, never stored -- the same choice policy-type.js makes. The pool is
+   rebuilt from the deal list on every render, so fixing a wrong chargeback
+   amount or a wrong date re-settles every payout after it instead of leaving a
+   stored balance that no longer reconciles with anything.
+
+   Personal commission and overrides share one pool per carrier, because the
+   carrier nets against one agent number. Each entry still remembers which
+   stream it came from, so a balance can be explained.
+
+   Pure functions. No DOM, no store, no formatting.
+   ========================================================================== */
+(function (global) {
+  "use strict";
+
+  function num(v) {
+    if (v === "" || v == null) return null;
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+
+  function normCarrier(s) {
+    return String(s == null ? "" : s).trim().toLowerCase().replace(/\s+/g, " ");
+  }
+
+  /* An undated event can't be ordered against the others, and order is the
+     whole calculation -- a chargeback only draws against commission that comes
+     after it. Undated events sort last rather than silently landing in 1970. */
+  function dateKey(e) {
+    var d = String(e && e.date || "").slice(0, 10);
+    return d || "9999-99-99";
+  }
+
+  /* Chargebacks settle before earnings on the same day: a deal written the day
+     a clawback posts should be written through, not slip past it. */
+  function rank(e) { return e && e.amount < 0 ? 0 : 1; }
+
+  function sortEvents(a, b) {
+    var ka = dateKey(a), kb = dateKey(b);
+    if (ka !== kb) return ka < kb ? -1 : 1;
+    return rank(a) - rank(b);
+  }
+
+  /* ------------------------------------------------------------------------
+     build(events) -> the pool, and what each earning event paid out.
+
+     An event is { id, date, carrier, amount, kind, label }:
+       amount < 0  a chargeback -- adds that much debt with the carrier
+       amount > 0  commission -- draws the balance down before paying out
+       kind        "personal" or "override", for explaining a balance
+       label       free text (client name, agent name) for the entry list
+
+     Returns:
+       totalDebt   everything still outstanding, across carriers
+       carriers    [{ carrier, label, debt, charged, written, entries }]
+                   only carriers that have ever had a chargeback
+       byId        { eventId: { earned, applied, net, carrier, debtAfter } }
+       applied     total written through, across carriers
+     ---------------------------------------------------------------------- */
+  function build(events) {
+    var list = (events || []).filter(function (e) {
+      return e && e.carrier && num(e.amount) != null && num(e.amount) !== 0;
+    }).slice().sort(sortEvents);
+
+    var pools = {};          // normalised carrier -> pool
+    var byId = {};
+    var applied = 0;
+
+    function pool(e) {
+      var k = normCarrier(e.carrier);
+      if (!pools[k]) {
+        pools[k] = {
+          carrier: k,
+          label: String(e.carrier).trim(),   // first spelling seen wins, for display
+          debt: 0, charged: 0, written: 0, entries: []
+        };
+      }
+      return pools[k];
+    }
+
+    list.forEach(function (e) {
+      var p = pool(e);
+      var amt = num(e.amount);
+
+      if (amt < 0) {
+        var debt = -amt;
+        p.charged += debt;
+        p.debt += debt;
+        p.entries.push({
+          type: "chargeback", id: e.id, date: e.date, kind: e.kind || "personal",
+          label: e.label || "", amount: debt, debtAfter: p.debt
+        });
+        byId[e.id] = { earned: 0, applied: 0, net: 0, carrier: p.label, debtAfter: p.debt };
+        return;
+      }
+
+      // Commission. Whatever is owed comes off the top; the rest is paid.
+      var use = Math.min(p.debt, amt);
+      p.debt -= use;
+      p.written += use;
+      applied += use;
+      if (use > 0) {
+        p.entries.push({
+          type: "written", id: e.id, date: e.date, kind: e.kind || "personal",
+          label: e.label || "", amount: use, debtAfter: p.debt
+        });
+      }
+      byId[e.id] = {
+        earned: amt, applied: use, net: amt - use,
+        carrier: p.label, debtAfter: p.debt
+      };
+    });
+
+    var carriers = Object.keys(pools).map(function (k) { return pools[k]; })
+      .filter(function (p) { return p.charged > 0; })
+      .sort(function (a, b) { return b.debt - a.debt || b.charged - a.charged; });
+
+    var totalDebt = carriers.reduce(function (t, p) { return t + p.debt; }, 0);
+
+    return { totalDebt: totalDebt, applied: applied, carriers: carriers, byId: byId };
+  }
+
+  /* ------------------------------------------------------------------------
+     What a chargeback on this deal costs.
+
+     Defaults to the full commission advanced, which is the worst case and the
+     right default: the carrier claws back the unearned months, and until the
+     statement arrives you don't know how many of them there were. An explicit
+     cbAmount -- including an explicit 0 -- always wins.
+     ---------------------------------------------------------------------- */
+  function chargebackAmount(d) {
+    if (!d) return 0;
+    var explicit = num(d.cbAmount);
+    if (explicit != null) return Math.abs(explicit);
+    return Math.abs(num(d.com) || 0);
+  }
+
+  function chargebackDate(d) {
+    return String((d && (d.cbDate || d.issuedDate || d.date)) || "").slice(0, 10);
+  }
+
+  /* ------------------------------------------------------------------------
+     fromDeals(deals) -> events for your own book.
+
+     Issued deals earn. Charged-back deals create debt and earn nothing -- the
+     advance they already paid out is spent money, not something available to
+     write off a later balance, so it is not an earning event here.
+     ---------------------------------------------------------------------- */
+  function fromDeals(deals) {
+    var out = [];
+    (deals || []).forEach(function (d) {
+      if (!d || !d.carrier) return;
+
+      if (d.status === "Chargeback") {
+        var cb = chargebackAmount(d);
+        if (cb > 0) {
+          out.push({
+            id: "cb:" + (d.id || ""), date: chargebackDate(d), carrier: d.carrier,
+            amount: -cb, kind: "personal", label: d.client || ""
+          });
+        }
+        return;
+      }
+
+      if (d.status === "Issued") {
+        var com = num(d.com) || 0;
+        if (com > 0) {
+          out.push({
+            id: "d:" + (d.id || ""), date: String(d.issuedDate || d.date || "").slice(0, 10),
+            carrier: d.carrier, amount: com, kind: "personal", label: d.client || ""
+          });
+        }
+      }
+    });
+    return out;
+  }
+
+  /* Convenience for a page that only cares about its own book. */
+  function forDeals(deals) { return build(fromDeals(deals)); }
+
+  /* The id build() files a deal's payout under, so a renderer can look it up. */
+  function dealEventId(d) { return "d:" + ((d && d.id) || ""); }
+  function chargebackEventId(d) { return "cb:" + ((d && d.id) || ""); }
+
+  global.HubDebt = {
+    build: build,
+    fromDeals: fromDeals,
+    forDeals: forDeals,
+    chargebackAmount: chargebackAmount,
+    chargebackDate: chargebackDate,
+    dealEventId: dealEventId,
+    chargebackEventId: chargebackEventId,
+    normCarrier: normCarrier
+  };
+})(window);
