@@ -905,6 +905,33 @@
      deal it only times the back end in months ten to twelve, so a blank one
      falls back to the issue day and nothing breaks.
      ---------------------------------------------------------------------- */
+  /* A status the dropdown no longer offers (Approved, Active and Pending were
+     retired 2026-12-03) must still round-trip. Without an option of its own the
+     select falls back to the first one, and saving would quietly restatus a
+     deal nobody meant to touch. Put the stored value back, marked as a
+     leftover, so it is visible and can be changed deliberately. */
+  function setStatusValue(want) {
+    var sel = $("x-status");
+    if (!sel) return;
+    // Drop the leftover from whichever deal was open before this one, so a
+    // retired status cannot be picked for a deal that never had it.
+    Array.prototype.slice.call(sel.querySelectorAll("option[data-legacy]"))
+      .forEach(function (o) { o.parentNode.removeChild(o); });
+    want = want || "Submitted";
+    var known = Array.prototype.some.call(sel.options, function (o) { return o.value === want; });
+    if (!known) {
+      var opt = document.createElement("option");
+      opt.value = want;
+      opt.textContent = want + " (retired)";
+      opt.setAttribute("data-legacy", "1");
+      sel.insertBefore(opt, sel.firstChild);
+    }
+    sel.value = want;
+  }
+
+  /* Statuses that mean the policy went in force, so the issued date is
+     required. "Active" is retired from the dropdown but kept here: a deal
+     saved under it before still needs its date. */
   var ISSUED_STATUSES = ["Issued", "Active", "Chargeback"];
 
   function hasIssued() { return ISSUED_STATUSES.indexOf($("x-status").value) >= 0; }
@@ -1062,7 +1089,7 @@
     $("x-com-monthly").value = d && d.comMonthly != null ? d.comMonthly : "";
     $("x-payday").value = d && d.payDay != null ? d.payDay : "";
     monthlyAutoFilled = false;
-    $("x-status").value = d ? d.status || "Submitted" : "Submitted";
+    setStatusValue((d && d.status) || "Submitted");
     $("x-lead").value = d ? d.lead || "" : "";
     $("x-issued-date").value = d ? d.issuedDate || "" : "";
     $("x-notes").value = d ? d.notes || "" : "";

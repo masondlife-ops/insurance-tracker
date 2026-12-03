@@ -37,7 +37,36 @@ global.num = v => { if (v === '' || v == null) return null; const n = Number(v);
 global.money = n => '$' + (Number(n) || 0).toFixed(2);
 global.recalcCommission = () => {};
 
+/* A stand-in <select> good enough for the status round-trip: options with
+   values, insertBefore, querySelectorAll('option[data-legacy]'), and the real
+   rule that setting .value to something with no matching option leaves the
+   select on its first option -- which is the whole bug being guarded against. */
+function selectEl(id, values) {
+  const e = {
+    id, type: 'select-one', options: values.map(v => ({ value: v, textContent: v, attrs: {} })),
+    _v: values[0],
+    get value() { return this._v; },
+    set value(v) { this._v = this.options.some(o => o.value === v) ? v : this.options[0].value; },
+    // the real DOM sets parentNode on insert; the code relies on that to remove
+    insertBefore(node) { node._p = this; this.options.unshift(node); },
+    removeChild(node) { this.options = this.options.filter(o => o !== node); },
+    querySelectorAll(sel) {
+      if (sel !== 'option[data-legacy]') return [];
+      return this.options.filter(o => o.attrs && o.attrs['data-legacy']);
+    },
+    closest() { return { classList: { add() {}, remove() {} } }; },
+    focus() {}, scrollIntoView() {}
+  };
+  els[id] = e; return e;
+}
+global.document.createElement = () => ({
+  attrs: {}, value: '', textContent: '',
+  setAttribute(k, v) { this.attrs[k] = v; },
+  get parentNode() { return this._p; }
+});
+
 eval(CONST);
+eval(lift('setStatusValue'));
 eval(lift('hasIssued'));
 eval(lift('isEarnedPay'));
 eval(lift('policyProblems'));
@@ -114,10 +143,12 @@ t('a zero AP still counts as missing', missing({ 'x-ap': '0' }), 'AP');
 t('a zero monthly too', missing({ 'x-monthly': '0' }), 'Monthly premium');
 
 console.log('7. the issued date is only required once it has issued');
-['Submitted', 'Approved', 'Pending', 'Declined', 'Cancelled'].forEach(st => {
+/* Approved, Active and Pending were retired from the dropdown 2026-12-03, but
+   deals saved under them still open, so the rules still have to hold. */
+['Submitted', 'Declined', 'Cancelled', 'Pending', 'Approved'].forEach(st => {
   t(st + ' can be saved without one', missing({ 'x-status': st, 'x-issued-date': '' }), '');
 });
-['Issued', 'Active', 'Chargeback'].forEach(st => {
+['Issued', 'Chargeback', 'Active'].forEach(st => {
   t(st + ' requires one', missing({ 'x-status': st, 'x-issued-date': '' }), 'Issued date');
 });
 
@@ -169,6 +200,35 @@ form({ 'x-monthly': '100', 'x-ap': '1150' });
 global.apAutoFilled = false;
 syncApFromMonthly();
 t('an annual-pay discount is left alone', els['x-ap'].value, '1150');
+
+console.log('12. a retired status still round-trips');
+/* Approved, Active and Pending left the dropdown on 2026-12-03, but 16 deals
+   across the agency were already saved under Approved or Pending. Opening one
+   must not quietly restatus it. */
+const LIVE = ['Submitted', 'Issued', 'Declined', 'Cancelled', 'Chargeback'];
+els = {};
+let sel = selectEl('x-status', LIVE);
+setStatusValue('Pending');
+t('the stored status survives being opened', sel.value, 'Pending');
+t('it is marked as a leftover', sel.options[0].textContent, 'Pending (retired)');
+t('and it is the only one added', sel.options.length, LIVE.length + 1);
+// Without the guard this is what used to happen:
+sel = selectEl('x-status', LIVE);
+sel.value = 'Pending';
+t('(for contrast, a plain assignment loses it)', sel.value, 'Submitted');
+// Opening a second deal must not carry the first one's leftover along.
+sel = selectEl('x-status', LIVE);
+setStatusValue('Approved');
+setStatusValue('Issued');
+t('the leftover is cleared on the next deal', sel.options.length, LIVE.length);
+t('and the new status is set', sel.value, 'Issued');
+setStatusValue('Pending');
+setStatusValue('Approved');
+t('one leftover at a time, not a pile', sel.options.length, LIVE.length + 1);
+t('and it is the current one', sel.value, 'Approved');
+t('a live status adds nothing',
+  (setStatusValue('Chargeback'), sel.options.length), LIVE.length);
+t('blank falls back to Submitted', (setStatusValue(''), sel.value), 'Submitted');
 
 console.log('\n' + (fail ? fail + ' FAILING' : 'all pass'));
 process.exit(fail ? 1 : 0);
