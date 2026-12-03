@@ -182,7 +182,7 @@
      deal, so a stale copy is a wrong payout figure. */
   function debtView() {
     if (!window.HubDebt) return null;
-    try { return HubDebt.forDeals(state().deals, state().debtAdj); } catch (e) { return null; }
+    try { return HubDebt.forDeals(state().deals, state().debtAdj, todayStr()); } catch (e) { return null; }
   }
 
   /* What the policy is worth over its first year, and how that gets to you.
