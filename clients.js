@@ -182,7 +182,7 @@
      deal, so a stale copy is a wrong payout figure. */
   function debtView() {
     if (!window.HubDebt) return null;
-    try { return HubDebt.forDeals(state().deals); } catch (e) { return null; }
+    try { return HubDebt.forDeals(state().deals, state().debtAdj); } catch (e) { return null; }
   }
 
   /* Commission, and -- only when a carrier balance took a bite out of it --

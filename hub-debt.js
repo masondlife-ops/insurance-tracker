@@ -52,9 +52,29 @@
     return d || "9999-99-99";
   }
 
-  /* Chargebacks settle before earnings on the same day: a deal written the day
-     a clawback posts should be written through, not slip past it. */
-  function rank(e) { return e && e.amount < 0 ? 0 : 1; }
+  /* What kind of event this is.
+
+       charge       adds debt (a chargeback, or a balance entered by hand)
+       credit       reduces debt and pays out nothing -- money settled some
+                    other way: paid out of pocket, or a correction where the
+                    carrier's statement and this app disagreed
+       commission   reduces debt, and whatever is left over is paid
+
+     Inferred from the sign when not given, so the deal-derived events built
+     before any of this existed still mean what they always meant. */
+  function typeOf(e) {
+    if (e && e.type) return e.type;
+    return (e && e.amount < 0) ? "charge" : "commission";
+  }
+
+  /* Same-day order: charges land, then credits settle them, then commission
+     draws against whatever is left. A deal written the day a clawback posts is
+     written through rather than slipping past it, and a payment made that day
+     is counted before the deal has to cover it. */
+  function rank(e) {
+    var t = typeOf(e);
+    return t === "charge" ? 0 : t === "credit" ? 1 : 2;
+  }
 
   function sortEvents(a, b) {
     var ka = dateKey(a), kb = dateKey(b);
@@ -93,7 +113,7 @@
         pools[k] = {
           carrier: k,
           label: String(e.carrier).trim(),   // first spelling seen wins, for display
-          debt: 0, charged: 0, written: 0, entries: []
+          debt: 0, charged: 0, written: 0, credited: 0, entries: []
         };
       }
       return pools[k];
@@ -102,9 +122,29 @@
     list.forEach(function (e) {
       var p = pool(e);
       var amt = num(e.amount);
+      var kind = typeOf(e);
 
-      if (amt < 0) {
-        var debt = -amt;
+      if (kind === "credit") {
+        // Can only settle what is actually owed. Paying more than the balance
+        // is almost always a typo or a double entry, so the excess is reported
+        // rather than quietly turned into a carrier that owes you money.
+        var pay = Math.abs(amt);
+        var settled = Math.min(p.debt, pay);
+        p.debt -= settled;
+        p.written += settled;
+        p.credited += settled;
+        applied += settled;
+        p.entries.push({
+          type: "credit", id: e.id, date: e.date, kind: e.kind || "manual",
+          label: e.label || "", amount: settled, over: pay - settled, debtAfter: p.debt
+        });
+        byId[e.id] = { earned: 0, applied: settled, net: 0, over: pay - settled,
+                       carrier: p.label, debtAfter: p.debt };
+        return;
+      }
+
+      if (kind === "charge" || amt < 0) {
+        var debt = Math.abs(amt);
         p.charged += debt;
         p.debt += debt;
         p.entries.push({
@@ -133,7 +173,7 @@
     });
 
     var carriers = Object.keys(pools).map(function (k) { return pools[k]; })
-      .filter(function (p) { return p.charged > 0; })
+      .filter(function (p) { return p.charged > 0 || p.credited > 0; })
       .sort(function (a, b) { return b.debt - a.debt || b.charged - a.charged; });
 
     var totalDebt = carriers.reduce(function (t, p) { return t + p.debt; }, 0);
@@ -214,8 +254,49 @@
     return out;
   }
 
+  /* ------------------------------------------------------------------------
+     fromAdjustments(list) -> events for what you entered by hand.
+
+     Three kinds, stored on the adjustment itself:
+
+       payment     you settled some of the balance out of your own pocket
+       correction  the carrier's statement and this app disagreed, and the
+                   statement wins
+       charge      a balance this app has no way to derive -- a policy written
+                   before the tracker, a carrier fee, or a statement that says
+                   you owe more than the deals account for
+
+     payment and correction both come off the balance; they are kept apart only
+     so the entry list can say which it was months later. Neither pays anything
+     out, and neither touches commission: a payment is money you moved yourself,
+     so if you want it against your profit it goes in Expenses like any other
+     cost.
+     ---------------------------------------------------------------------- */
+  function fromAdjustments(list) {
+    var out = [];
+    (list || []).forEach(function (a) {
+      if (!a || !a.carrier) return;
+      var amt = Math.abs(num(a.amount) || 0);
+      if (!amt) return;
+      out.push({
+        id: "adj:" + (a.id || ""),
+        date: String(a.date || "").slice(0, 10),
+        carrier: a.carrier,
+        amount: amt,
+        type: a.kind === "charge" ? "charge" : "credit",
+        kind: "manual",
+        label: a.note || (a.kind === "payment" ? "Paid out of pocket"
+             : a.kind === "charge" ? "Added by hand" : "Correction"),
+        adjKind: a.kind || "correction"
+      });
+    });
+    return out;
+  }
+
   /* Convenience for a page that only cares about its own book. */
-  function forDeals(deals) { return build(fromDeals(deals)); }
+  function forDeals(deals, adjustments) {
+    return build(fromDeals(deals).concat(fromAdjustments(adjustments)));
+  }
 
   /* The id build() files a deal's payout under, so a renderer can look it up. */
   function dealEventId(d) { return "d:" + ((d && d.id) || ""); }
@@ -224,6 +305,7 @@
   global.HubDebt = {
     build: build,
     fromDeals: fromDeals,
+    fromAdjustments: fromAdjustments,
     forDeals: forDeals,
     chargebackAmount: chargebackAmount,
     chargebackDate: chargebackDate,
