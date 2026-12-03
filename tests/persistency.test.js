@@ -16,7 +16,7 @@ function t(name, got, want) {
   console.log((ok ? '  ok   ' : '  FAIL ') + name + '   got ' + got + ' want ' + want);
   if (!ok) fail++;
 }
-const pct = v => v == null ? 'null' : (Math.round(v * 1000) / 10) + '%';
+const pct = v => v == null ? 'null' : (v * 100).toFixed(1) + '%';
 const deal = (o) => Object.assign({ id: 'd' + Math.random().toString(36).slice(2, 7) }, o);
 
 console.log('1. only business that went in force is measured');
@@ -25,40 +25,37 @@ let r = P.build([
   deal({ status: 'Submitted', date: '2026-11-01', ap: 1200 }),
   deal({ status: 'Approved', date: '2026-11-01', ap: 1200 }),
   deal({ status: 'Pending', date: '2026-11-01', ap: 1200 }),
-  deal({ status: 'Declined', issuedDate: '2026-10-23', ap: 2400 }),
-  /* Confirmed with Mason 2026-12-03: a cancellation never took effect, so it
-     never went on the books and cannot be a lapse. */
-  deal({ status: 'Cancelled', issuedDate: '2026-08-21', ap: 2149.08 })
+  deal({ status: 'Declined', issuedDate: '2026-10-23', ap: 2400 })
 ], NOW);
 t('one policy in the denominator', r.count, 1);
 t('a declined app is not a lapse', r.lapsedCount, 0);
-t('nor is a cancellation', r.lapsedCount, 0);
-t('and neither touches the premium measured', r.ap, 1200);
-t('persistency is 100%', pct(r.byCount), '100%');
+t('and it does not touch the premium measured', r.ap, 1200);
+t('persistency is 100%', pct(r.byCount), '100.0%');
 
-console.log('2. a chargeback is the lapse; a cancellation leaves the measure');
+console.log('2. a chargeback and a cancellation both came off the books');
 r = P.build([
   deal({ status: 'Issued', issuedDate: '2026-06-01', ap: 1000 }),
   deal({ status: 'Active', issuedDate: '2026-06-01', ap: 1000 }),
   deal({ status: 'Chargeback', issuedDate: '2026-07-01', cbDate: '2026-08-01', ap: 1000 }),
   deal({ status: 'Cancelled', issuedDate: '2026-07-01', ap: 1000 })
 ], NOW);
-t('the cancellation is not in the denominator', r.inForceCount + '/' + r.count, '2/3');
-t('by count', pct(r.byCount), '66.7%');
-t('by AP', pct(r.byAp), '66.7%');
-t('only the chargeback is lapsed premium', r.lapsedAp, 1000);
-t('and the cancelled premium is nowhere in the total', r.ap, 3000);
-t('a cancellation cannot lower persistency',
+/* Mason's call, 2026-12-03: however a policy came off, it is not on the books.
+   So this is a stayed-on-the-books rate, stricter than a carrier's own. */
+t('two of four stayed', r.inForceCount + '/' + r.count, '2/4');
+t('by count', pct(r.byCount), '50.0%');
+t('by AP', pct(r.byAp), '50.0%');
+t('both count as lapsed premium', r.lapsedAp, 2000);
+t('American spelling of cancelled counts too',
   pct(P.build([deal({ status: 'Issued', issuedDate: '2026-06-01', ap: 1 }),
-               deal({ status: 'Cancelled', issuedDate: '2026-06-01', ap: 1 })], NOW).byCount), '100%');
+               deal({ status: 'Canceled', issuedDate: '2026-06-01', ap: 1 })], NOW).byCount), '50.0%');
 /* The form does not offer this status yet, but the measure is ready for it:
    a policy that falls off after the chargeback window is a real lapse. */
 t('an explicit Lapsed status IS a lapse',
   pct(P.build([deal({ status: 'Issued', issuedDate: '2026-06-01', ap: 1 }),
-               deal({ status: 'Lapsed', issuedDate: '2026-06-01', ap: 1 })], NOW).byCount), '50%');
+               deal({ status: 'Lapsed', issuedDate: '2026-06-01', ap: 1 })], NOW).byCount), '50.0%');
 t('status case does not matter',
   pct(P.build([deal({ status: 'ISSUED', issuedDate: '2026-06-01', ap: 1 }),
-               deal({ status: 'chargeback', issuedDate: '2026-06-01', ap: 1 })], NOW).byCount), '50%');
+               deal({ status: 'chargeback', issuedDate: '2026-06-01', ap: 1 })], NOW).byCount), '50.0%');
 
 console.log('3. premium and count are different answers');
 r = P.build([
@@ -67,7 +64,7 @@ r = P.build([
   deal({ status: 'Issued', issuedDate: '2026-06-01', ap: 300 }),
   deal({ status: 'Chargeback', issuedDate: '2026-06-01', cbDate: '2026-07-01', ap: 10200 })
 ], NOW);
-t('three of four clients stayed', pct(r.byCount), '75%');
+t('three of four clients stayed', pct(r.byCount), '75.0%');
 t('but most of the premium left', pct(r.byAp), '8.1%');
 
 console.log('4. AP falls back to twelve times the monthly');
@@ -126,7 +123,7 @@ r = P.build([
 ], NOW);
 t('two policies are old enough', r.thirteen.eligible, 2);
 t('one of them lasted past thirteen months', r.thirteen.stayed, 1);
-t('the rate counts only those two', pct(r.thirteen.rate), '50%');
+t('the rate counts only those two', pct(r.thirteen.rate), '50.0%');
 r = P.build([
   deal({ status: 'Chargeback', issuedDate: '2025-01-01', cbDate: '2026-06-01', ap: 900 })
 ], NOW);
@@ -174,17 +171,17 @@ const BOOK = [
   deal({ status, issuedDate, date, cbDate, monthly, ap }));
 
 r = P.build(BOOK, NOW);
-/* Three declined and two cancelled never went on the books, so 18 of the 23
-   deals are measurable and the two chargebacks are the only lapses. */
-t('eighteen policies went in force', r.count, 18);
+/* The three declined applications never went on the books; the two
+   cancellations and two chargebacks did and came off. */
+t('twenty policies went in force', r.count, 20);
 t('sixteen are still on', r.inForceCount, 16);
-t('two came off', r.lapsedCount, 2);
-t('persistency by count', pct(r.byCount), '88.9%');
+t('four came off', r.lapsedCount, 4);
+t('persistency by count', pct(r.byCount), '80.0%');
 t('AP on the books', r.inForceAp, 22244.84);
-t('AP that came off', r.lapsedAp, 2813.64);
-t('persistency by premium', pct(r.byAp), '88.8%');
-t('the cancelled premium is out of the total entirely', r.ap, 25058.48);
-t('the biggest loss leads the list', r.lapsed[0].ap, 1797.48);
+t('AP that came off', r.lapsedAp, 5486.88);
+t('persistency by premium', pct(r.byAp), '80.2%');
+t('the premium that ever went in force', r.ap, 27731.72);
+t('the biggest loss leads the list', r.lapsed[0].ap, 2149.08);
 t('nothing is thirteen months old yet', r.thirteen.eligible, 0);
 t('the first reaches it in July 2027', r.thirteen.firstDue, '2027-07-01');
 /* Every lapse he has had was early -- none of them reached two months. */

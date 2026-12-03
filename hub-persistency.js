@@ -5,9 +5,8 @@
    written. A declined application never went on the books, so counting it as a
    lapse would punish underwriting outcomes as if they were client behaviour,
    and the number would stop meaning persistency. Submitted/Approved/Pending
-   are the same: not yet in force, so not yet measurable. A cancellation in
-   this book means the policy never took effect, so it leaves the measure for
-   the same reason -- confirmed with Mason on 2026-12-03.
+   are the same: not yet in force, so not yet measurable. A cancellation DOES count as
+   business that came off, by Mason's decision -- see LAPSED below.
 
    Measured two ways, because they answer different questions. By COUNT is how
    many clients stayed. By PREMIUM (AP) is how much of the book stayed, and
@@ -20,17 +19,16 @@ window.HubPersistency = (function () {
   var IN_FORCE = ["issued", "active"];
   /* Went in force, then came off.
 
-     "Cancelled" is deliberately NOT here. In this book it means the policy
-     never took effect -- so it never went on the books, and counting it as a
-     lapse would punish business that was never there to keep. It leaves the
-     measure entirely, the same way a declined application does.
+     A cancellation counts here, at Mason's direction (2026-12-03): whatever
+     the reason it came off, it is business that is not on the books, and he
+     wants the measure to say so. The cost of that choice is that a policy
+     cancelled before it ever took effect is counted against persistency
+     alongside one that lapsed in month nine -- the number is therefore a
+     "stayed on the books" rate, which is stricter than a carrier's own
+     persistency and will read lower than what an upline quotes.
 
-     "Lapsed" is here even though the policy form does not offer it yet: a
-     policy that falls off after the chargeback window is a real lapse and
-     belongs in the denominator. Until that status exists the only honest home
-     for one is Chargeback -- marking it Cancelled would quietly LIFT
-     persistency, which is the one failure mode this metric must not have. */
-  var LAPSED = ["chargeback", "lapsed"];
+     "Lapsed" is understood although the policy form does not offer it yet. */
+  var LAPSED = ["chargeback", "cancelled", "canceled", "lapsed"];
 
   function num(v) {
     if (v === "" || v == null) return null;
