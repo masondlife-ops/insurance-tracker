@@ -508,7 +508,6 @@
 <script src="hub-outcomes.js"></script>
 <script src="hub-settings.js"></script>
 <script src="hub-contract.js"></script>
-<script src="hub-outcomes-ui.js"></script>
 <script>
 (function () {
   "use strict";
@@ -1518,7 +1517,6 @@
         wrap.appendChild(morePopEl);
       }
     });
-    // The Call outcomes section moved to hub-outcomes-ui.js so it shows on
     // every page. It only needs to tell this page to repaint its chips.
     if (window.HubOutcomesUI) HubOutcomesUI.onChange(refreshOutcomeUI);
   }

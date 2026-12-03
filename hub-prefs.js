@@ -16,7 +16,6 @@
 
   var LOCAL_KEY  = "agentHub.prefs.v1";
   var THEME_KEY  = "agentHub.theme.v1";          // legacy: still the fast-boot cache
-  var TILES_KEY  = "agentHub.pnlTilesHidden.v1"; // legacy: absorbed on first load
   var TABLE      = "user_prefs";
   var SAVE_DELAY = 800;
 
@@ -43,13 +42,6 @@
     try {
       var t = localStorage.getItem(THEME_KEY);
       if (t && prefs.theme == null) { prefs.theme = t; changed = true; }
-    } catch (e) {}
-    try {
-      var raw = localStorage.getItem(TILES_KEY);
-      if (raw && prefs.pnlTilesHidden == null) {
-        var arr = JSON.parse(raw);
-        if (Array.isArray(arr)) { prefs.pnlTilesHidden = arr; changed = true; }
-      }
     } catch (e) {}
     return changed;
   }

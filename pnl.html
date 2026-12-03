@@ -113,23 +113,11 @@
   .card h2 .hint { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text-muted); }
 
   /* ---------- PNL tiles ---------- */
-  .tiles-head { display: flex; justify-content: flex-end; margin-bottom: -6px; }
-  #tilesPop { position: fixed; z-index: 200; min-width: 220px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 34px rgba(0,0,0,.20); padding: 14px; display: none; }
-  #tilesPop.show { display: block; }
-  #tilesPop h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin: 0 0 8px; font-weight: 600; }
-  #tilesPop label { display: flex; align-items: center; gap: 9px; font-size: 14px; padding: 5px 0; cursor: pointer; }
-  #tilesPop label.locked { opacity: .55; cursor: default; }
-  #tilesPop input[type="checkbox"] { width: 16px; height: 16px; flex: none; cursor: pointer; }
-  #tilesPop .hint { font-size: 12px; color: var(--text-muted); margin-top: 9px; line-height: 1.4; }
-  /* Both popovers are MOVED into the settings panel rather than rebuilt, so every
-     handler already bound to them keeps working. This just undoes the floating
-     styling once they are sitting inline in a settings section. */
-  #tilesPop.in-settings, #morePop.in-settings { position: static; display: block; min-width: 0;
-    background: none; border: none; box-shadow: none; padding: 0; z-index: auto; }
-  #tilesPop.in-settings h3 { display: none; }
-  #morePop.in-settings { display: flex; flex-wrap: wrap; gap: 8px; }
-  #tilesBackdrop { position: fixed; inset: 0; z-index: 199; display: none; }
-  #tilesBackdrop.show { display: block; }
+  /* The Data popover is MOVED into the settings panel rather than rebuilt, so
+     every handler already bound to it keeps working. This just undoes the
+     floating styling once it is sitting inline in a settings section. */
+  #morePop.in-settings { position: static; display: flex; flex-wrap: wrap; gap: 8px;
+    min-width: 0; background: none; border: none; box-shadow: none; padding: 0; z-index: auto; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
   .tile {
     background: var(--surface-1);
@@ -728,8 +716,6 @@
   </div><!-- /pnlView -->
 </div>
 
-<div id="tilesBackdrop"></div>
-<div id="tilesPop"></div>
 <div id="moreBackdrop"></div>
 <div id="morePop">
   <button type="button" id="exportCsv">Export CSV</button>
@@ -746,8 +732,6 @@
 <script src="hub-branding.js"></script>
 <script src="hub-prefs.js"></script>
 <script src="hub-settings.js"></script>
-<script src="hub-outcomes.js"></script>
-<script src="hub-outcomes-ui.js"></script>
 <script src="hub-contract.js"></script>
 <script>
 (function () {
@@ -999,9 +983,11 @@
         value: pst == null ? "—" : (pst * 100).toFixed(1) + "%",
         sub: "whole book", cls: "" }
     ];
-    window.__pnlAllTiles = allTiles;
-    var hidden = tileHiddenSet();
-    $("tiles").innerHTML = allTiles.filter(function (t) { return !hidden[t.key]; })
+    /* Every tile, always. Hiding them was a setting; it is gone, and with it
+       the way a tile could stay hidden with nothing on screen to bring it
+       back. The stored pnlTilesHidden pref is ignored rather than migrated --
+       anything someone had hidden simply reappears. */
+    $("tiles").innerHTML = allTiles
       .map(function (t) { return tile(t.label, t.value, t.sub, t.cls); }).join("");
   }
   function tile(label, value, sub, cls) {
@@ -1009,49 +995,10 @@
       (sub ? '<div class="t-sub">' + sub + "</div>" : "") + "</div>";
   }
 
-  /* ---------- which stat tiles this person wants to see ---------- */
-  var TILES_KEY = "agentHub.pnlTilesHidden.v1";
-  function tileHiddenSet() {
-    try {
-      var arr = JSON.parse(localStorage.getItem(TILES_KEY)) || [];
-      var o = {}; arr.forEach(function (k) { o[k] = true; }); return o;
-    } catch (e) { return {}; }
-  }
-  function saveTileHidden(o) {
-    try { localStorage.setItem(TILES_KEY, JSON.stringify(Object.keys(o).filter(function (k) { return o[k]; }))); } catch (e) {}
-  }
-  // Cached: this node is moved into the settings panel, which clears itself
-  // with innerHTML = "" on each open. An id lookup after that finds nothing.
-  var tilesPopNode = null;
-  function tilesPop() { if (!tilesPopNode) tilesPopNode = $("tilesPop"); return tilesPopNode; }
-
-  function buildTilesPop() {
-    var hidden = tileHiddenSet();
-    var defs = window.__pnlAllTiles || [];
-    var visibleCount = defs.filter(function (t) { return !hidden[t.key]; }).length;
-    var html = "<h3>Show these tiles</h3>";
-    defs.forEach(function (t) {
-      var isHidden = !!hidden[t.key];
-      var lastOne = !isHidden && visibleCount <= 1;
-      html += '<label class="' + (lastOne ? "locked" : "") + '">' +
-        '<input type="checkbox" data-k="' + t.key + '"' + (isHidden ? "" : " checked") + (lastOne ? " disabled" : "") + ">" +
-        "<span>" + t.label + "</span></label>";
-    });
-    tilesPop().innerHTML = html;
-  }
   // Picking an action closes the settings panel -- otherwise it sits open over
   // the download or file picker that just fired.
   $("morePop").addEventListener("click", function (ev) {
     if (ev.target.tagName === "BUTTON" && window.HubSettings) HubSettings.close();
-  });
-  tilesPop().addEventListener("change", function (ev) {
-    var el = ev.target;
-    if (!el.matches || !el.matches('input[type="checkbox"]')) return;
-    var hidden = tileHiddenSet();
-    hidden[el.getAttribute("data-k")] = !el.checked;
-    saveTileHidden(hidden);
-    renderTiles();
-    buildTilesPop();
   });
 
   function fmtDay(dateStr) {
@@ -2307,15 +2254,6 @@
         // Agency membership only -- contract level is its own shared section
         // now, shown on every page instead of just this one.
         wrap.appendChild(agencyRowEl);
-      }
-    });
-    HubSettings.register({
-      title: "Stat tiles",
-      render: function (wrap) {
-        buildTilesPop();                       // repopulate from current state
-        tilesPop().classList.add("in-settings");
-        tilesPop().classList.remove("show");
-        wrap.appendChild(tilesPop());
       }
     });
     HubSettings.register({

@@ -5,10 +5,10 @@
    and rolled up on the agency/owner side, so every agent has to report the same
    things or the leaderboard stops comparing like with like.
 
-   On top of those, a user can insert their own steps ("10+ min" between 5+ min
-   and presentation, say). Custom steps are personal -- they show up in your
-   chips, tiles and conversion rates, but they are deliberately NOT published to
-   the agency roll-up, because your teammates don't have them.
+   Custom steps of your own used to be supported here and were editable from
+   the settings panel. Mason had them removed (2026-12-03), so the funnel is
+   the six core outcomes and nothing else. A `custom` list is still exported,
+   always empty, so any caller that asks for one still gets an array.
 
    Everything downstream (chip implications, tile list, conversion-rate pairs,
    CSV columns) is derived from here rather than hardcoded, so adding a step
@@ -16,8 +16,6 @@
    =========================================================================== */
 (function (global) {
   "use strict";
-
-  var PREF_KEY = "outcomes";
 
   // chain:true means it's a step in the main funnel (each implies all the ones
   // before it). appointment sits off to the side -- you can set an appointment
@@ -32,47 +30,14 @@
   ];
 
   var CORE_KEYS = CORE.map(function (m) { return m.key; });
-  // Where a custom step is allowed to sit. "sold" is a valid anchor too -- a step
-  // after it (e.g. "Referral given") becomes the new end of the funnel. Appointment
-  // isn't part of the chain, so it's never a valid anchor.
-  var ANCHORS = ["pickup", "conv2", "conv5", "presentation", "sold"];
-
   function coreByKey(k) {
     for (var i = 0; i < CORE.length; i++) if (CORE[i].key === k) return CORE[i];
     return null;
   }
 
-  function slug(label) {
-    var s = String(label || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-    return "x_" + (s || "step");
-  }
-
-  function customList() {
-    var raw = (global.HubPrefs && global.HubPrefs.get(PREF_KEY, [])) || [];
-    if (!Array.isArray(raw)) return [];
-    return raw.filter(function (c) {
-      return c && typeof c === "object" && c.key && c.label &&
-             CORE_KEYS.indexOf(c.key) === -1 &&      // never shadow a core outcome
-             ANCHORS.indexOf(c.after) > -1;
-    });
-  }
-
-  /* Main funnel order with custom steps spliced in after their anchor. */
+  /* The main funnel, in order. */
   function chain() {
-    var custom = customList();
-    var out = [];
-    CORE.forEach(function (m) {
-      if (!m.chain) return;
-      out.push(m);
-      custom.forEach(function (c) {
-        if (c.after === m.key) {
-          out.push({ key: c.key, label: c.label, chipLabel: c.chipLabel || c.label,
-                     short: c.short || c.chipLabel || c.label, chain: true, custom: true,
-                     inRates: c.inRates !== false });
-        }
-      });
-    });
-    return out;
+    return CORE.filter(function (m) { return m.chain; });
   }
 
   /* Display order for chips and tiles: the chain, with appointment restored to
@@ -121,28 +86,13 @@
   global.HubOutcomes = {
     CORE: CORE,
     CORE_KEYS: CORE_KEYS,
-    ANCHORS: ANCHORS,
     anchorLabel: function (k) { var m = coreByKey(k); return m ? m.chipLabel : k; },
     chain: chain,
     metrics: metrics,
     implies: implies,
     ratePairs: ratePairs,
-    custom: customList,
-    slug: slug,
-
-    /* Returns an error string, or null when the step is OK to add. */
-    validate: function (label, after, ignoreKey) {
-      if (!String(label || "").trim()) return "Give the step a name.";
-      if (ANCHORS.indexOf(after) === -1) return "Pick where it goes in the funnel.";
-      var key = slug(label);
-      if (CORE_KEYS.indexOf(key) > -1) return "That name clashes with a built-in outcome.";
-      var clash = customList().some(function (c) { return c.key === key && c.key !== ignoreKey; });
-      if (clash) return "You already have a step with that name.";
-      return null;
-    },
-
-    save: function (list) {
-      if (global.HubPrefs) global.HubPrefs.set(PREF_KEY, list || []);
-    }
+    /* Always empty now. Kept so a caller that asks still gets an array back
+       instead of tripping over undefined. */
+    custom: function () { return []; }
   };
 })(window);
