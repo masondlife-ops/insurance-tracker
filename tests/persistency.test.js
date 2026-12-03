@@ -25,26 +25,37 @@ let r = P.build([
   deal({ status: 'Submitted', date: '2026-11-01', ap: 1200 }),
   deal({ status: 'Approved', date: '2026-11-01', ap: 1200 }),
   deal({ status: 'Pending', date: '2026-11-01', ap: 1200 }),
-  deal({ status: 'Declined', issuedDate: '2026-10-23', ap: 2400 })
+  deal({ status: 'Declined', issuedDate: '2026-10-23', ap: 2400 }),
+  /* Confirmed with Mason 2026-12-03: a cancellation never took effect, so it
+     never went on the books and cannot be a lapse. */
+  deal({ status: 'Cancelled', issuedDate: '2026-08-21', ap: 2149.08 })
 ], NOW);
 t('one policy in the denominator', r.count, 1);
 t('a declined app is not a lapse', r.lapsedCount, 0);
+t('nor is a cancellation', r.lapsedCount, 0);
+t('and neither touches the premium measured', r.ap, 1200);
 t('persistency is 100%', pct(r.byCount), '100%');
 
-console.log('2. a chargeback and a cancellation both came off the books');
+console.log('2. a chargeback is the lapse; a cancellation leaves the measure');
 r = P.build([
   deal({ status: 'Issued', issuedDate: '2026-06-01', ap: 1000 }),
   deal({ status: 'Active', issuedDate: '2026-06-01', ap: 1000 }),
   deal({ status: 'Chargeback', issuedDate: '2026-07-01', cbDate: '2026-08-01', ap: 1000 }),
   deal({ status: 'Cancelled', issuedDate: '2026-07-01', ap: 1000 })
 ], NOW);
-t('two of four stayed', r.inForceCount + '/' + r.count, '2/4');
-t('by count', pct(r.byCount), '50%');
-t('by AP', pct(r.byAp), '50%');
-t('the lapsed AP is reported', r.lapsedAp, 2000);
-t('American spelling of cancelled counts too',
+t('the cancellation is not in the denominator', r.inForceCount + '/' + r.count, '2/3');
+t('by count', pct(r.byCount), '66.7%');
+t('by AP', pct(r.byAp), '66.7%');
+t('only the chargeback is lapsed premium', r.lapsedAp, 1000);
+t('and the cancelled premium is nowhere in the total', r.ap, 3000);
+t('a cancellation cannot lower persistency',
   pct(P.build([deal({ status: 'Issued', issuedDate: '2026-06-01', ap: 1 }),
-               deal({ status: 'Canceled', issuedDate: '2026-06-01', ap: 1 })], NOW).byCount), '50%');
+               deal({ status: 'Cancelled', issuedDate: '2026-06-01', ap: 1 })], NOW).byCount), '100%');
+/* The form does not offer this status yet, but the measure is ready for it:
+   a policy that falls off after the chargeback window is a real lapse. */
+t('an explicit Lapsed status IS a lapse',
+  pct(P.build([deal({ status: 'Issued', issuedDate: '2026-06-01', ap: 1 }),
+               deal({ status: 'Lapsed', issuedDate: '2026-06-01', ap: 1 })], NOW).byCount), '50%');
 t('status case does not matter',
   pct(P.build([deal({ status: 'ISSUED', issuedDate: '2026-06-01', ap: 1 }),
                deal({ status: 'chargeback', issuedDate: '2026-06-01', ap: 1 })], NOW).byCount), '50%');
@@ -68,7 +79,7 @@ t('a real AP is not overridden',
   1150);
 t('a zero AP does not break the rate',
   pct(P.build([deal({ status: 'Issued', issuedDate: '2026-06-01' }),
-               deal({ status: 'Cancelled', issuedDate: '2026-06-01' })], NOW).byAp), 'null');
+               deal({ status: 'Chargeback', issuedDate: '2026-06-01' })], NOW).byAp), 'null');
 
 console.log('5. an empty book has no persistency, not nought per cent');
 r = P.build([], NOW);
@@ -87,16 +98,16 @@ t('six months', P.monthsBetween('2026-06-01', '2026-12-01'), 6);
 t('across a year end', P.monthsBetween('2026-11-01', '2027-02-01'), 3);
 r = P.build([deal({ status: 'Chargeback', issuedDate: '2026-09-19', cbDate: '2026-10-27', ap: 1797.48 })], NOW);
 t('a lapse is measured to the day it came off, not to today', r.lapsed[0].months, 1);
-r = P.build([deal({ status: 'Cancelled', issuedDate: '2026-08-21', ap: 2149.08 })], NOW);
+r = P.build([deal({ status: 'Chargeback', issuedDate: '2026-08-21', ap: 2149.08 })], NOW);
 t('with no lapse date the age is unknown, not guessed', r.lapsed[0].months, null);
 r = P.build([deal({ status: 'Issued', issuedDate: '2026-06-01', ap: 900 })], NOW);
 t('a live policy is measured to today', r.inForce[0].months, 6);
 
 console.log('7. the lapsed list leads with the biggest loss');
 r = P.build([
-  deal({ status: 'Cancelled', issuedDate: '2026-08-01', ap: 500 }),
+  deal({ status: 'Chargeback', issuedDate: '2026-08-01', cbDate: '2026-09-01', ap: 500 }),
   deal({ status: 'Chargeback', issuedDate: '2026-08-01', cbDate: '2026-09-01', ap: 2149 }),
-  deal({ status: 'Cancelled', issuedDate: '2026-08-01', ap: 1016 })
+  deal({ status: 'Lapsed', issuedDate: '2026-08-01', ap: 1016 })
 ], NOW);
 t('ordered by premium lost', r.lapsed.map(x => x.ap).join(','), '2149,1016,500');
 
@@ -117,7 +128,7 @@ t('two policies are old enough', r.thirteen.eligible, 2);
 t('one of them lasted past thirteen months', r.thirteen.stayed, 1);
 t('the rate counts only those two', pct(r.thirteen.rate), '50%');
 r = P.build([
-  deal({ status: 'Cancelled', issuedDate: '2025-01-01', cbDate: '2026-06-01', ap: 900 })
+  deal({ status: 'Chargeback', issuedDate: '2025-01-01', cbDate: '2026-06-01', ap: 900 })
 ], NOW);
 t('a policy that came off AFTER thirteen months still passed it', r.thirteen.stayed, 1);
 
@@ -163,14 +174,17 @@ const BOOK = [
   deal({ status, issuedDate, date, cbDate, monthly, ap }));
 
 r = P.build(BOOK, NOW);
-t('twenty policies went in force', r.count, 20);
+/* Three declined and two cancelled never went on the books, so 18 of the 23
+   deals are measurable and the two chargebacks are the only lapses. */
+t('eighteen policies went in force', r.count, 18);
 t('sixteen are still on', r.inForceCount, 16);
-t('four came off', r.lapsedCount, 4);
-t('persistency by count', pct(r.byCount), '80%');
+t('two came off', r.lapsedCount, 2);
+t('persistency by count', pct(r.byCount), '88.9%');
 t('AP on the books', r.inForceAp, 22244.84);
-t('AP that came off', r.lapsedAp, 5486.88);
-t('persistency by premium', pct(r.byAp), '80.2%');
-t('the biggest loss leads the list', r.lapsed[0].ap, 2149.08);
+t('AP that came off', r.lapsedAp, 2813.64);
+t('persistency by premium', pct(r.byAp), '88.8%');
+t('the cancelled premium is out of the total entirely', r.ap, 25058.48);
+t('the biggest loss leads the list', r.lapsed[0].ap, 1797.48);
 t('nothing is thirteen months old yet', r.thirteen.eligible, 0);
 t('the first reaches it in July 2027', r.thirteen.firstDue, '2027-07-01');
 /* Every lapse he has had was early -- none of them reached two months. */
