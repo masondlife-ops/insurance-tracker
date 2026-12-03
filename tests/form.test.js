@@ -64,6 +64,7 @@ function form(over) {
   const numeric = ['x-monthly', 'x-ap', 'x-com', 'x-com-monthly', 'x-payday'];
   Object.keys(f).forEach(k => el(k, numeric.indexOf(k) >= 0 ? 'number' : 'text', f[k]));
   el('formMiss'); el('xIssuedReq'); el('xIssuedOpt'); el('xPayDayReq'); el('xApNote');
+  el('xPayDayField');
   return f;
 }
 const missing = over => { form(over); return policyProblems(true).map(p => p.label).join(','); };
@@ -138,10 +139,12 @@ form({ 'x-status': 'Submitted', 'x-payas': 'advance' }); syncRequiredMarks();
 t('issued-date star hidden before it issues', els['xIssuedReq'].hidden, true);
 t('"(optional)" shown instead', els['xIssuedOpt'].hidden, false);
 t('pay-day star hidden on an advanced deal', els['xPayDayReq'].hidden, true);
+t('and the whole pay-day box is hidden', els['xPayDayField'].hidden, true);
 form({ 'x-status': 'Issued', 'x-payas': 'earned' }); syncRequiredMarks();
 t('issued-date star shown once it issues', els['xIssuedReq'].hidden, false);
 t('"(optional)" hidden', els['xIssuedOpt'].hidden, true);
 t('pay-day star shown for as-earned', els['xPayDayReq'].hidden, false);
+t('and the box is shown', els['xPayDayField'].hidden, false);
 
 console.log('10. the banner names the gaps and moves the cursor');
 form({ 'x-carrier': '', 'x-ap': '' });

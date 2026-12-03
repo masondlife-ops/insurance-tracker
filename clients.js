@@ -961,7 +961,12 @@
     var issued = hasIssued();
     if (ir) ir.hidden = !issued;
     if (io) io.hidden = issued;
-    if (pr) pr.hidden = !isEarnedPay();
+    var earned = isEarnedPay();
+    if (pr) pr.hidden = !earned;
+    // Only a paid-as-earned deal has a payment cycle to land on a given day,
+    // so the box has nothing to say on an advanced one.
+    var pf = $("xPayDayField");
+    if (pf) pf.hidden = !earned;
   }
 
   function syncPayAs() {
@@ -973,7 +978,7 @@
     // every month total reads from the schedule, and a leftover lump here
     // would pay itself out at issue on top of the twelve monthly payments.
     if (earned) $("x-com").value = "";
-    else $("x-com-monthly").value = "";
+    else { $("x-com-monthly").value = ""; $("x-payday").value = ""; }
     recalcCommission();
   }
 
