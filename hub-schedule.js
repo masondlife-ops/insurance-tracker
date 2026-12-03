@@ -190,10 +190,11 @@
          would make a big case forecast short by real money.
 
          WHEN it arrives, per Mason (2026-12-03): the advance is paid down by
-         the premium the client pays, and the remainder is released once the
-         premium paid adds up to the advance. So it is one payment on the month
-         that happens, NOT a trickle from month one -- which is what this used
-         to assume, and it was overstating his early months.
+         the premium the client pays, and the held-back part starts being
+         released once the premium paid adds up to the advance. From there it
+         is spread over what is left of the advance period, finishing as the
+         back ends begin. So nothing arrives before that month -- which is what
+         this used to get wrong, and it was overstating his early months.
 
          Still worth checking against a statement, because "adds up to" could
          mean premium dollars (what his words say, and what this does) or the
@@ -208,19 +209,23 @@
         var prem = num(d.monthly) || 0;        // the client's monthly premium
         if (prem > 0 && adv > 0) {
           /* Premiums land from the issue date, so payment n arrives n-1 months
-             in. Math.ceil, not round: the advance is not paid down until the
+             in. Math.ceil, not round: the advance is not square until the
              premium that crosses it has actually been received. */
-          var earned = prem;                   // premium dollars paid, not commission
-          var n = Math.ceil(adv / earned);
-          /* Clamped to the modelled year. With the advance scaling off the
-             same premium this cannot bite in practice, but money silently
-             falling off the end of the schedule would break the rule that a
-             month's commission is the payments that land in it. */
-          var at = Math.min(Math.max(n - 1, 0), YEAR_MONTHS - 1);
-          var rd = sched(at);
-          if (rd) {
-            out.push({ id: "pl:" + id, dealId: id, date: rd,
-                       ym: rd.slice(0, 7), amount: bal, kind: "balance" });
+          var n = Math.ceil(adv / prem);
+          var at = Math.max(n - 1, 0);
+          /* From that month the held-back part is released over what is left
+             of the advance period -- it does not arrive in one lump, and it is
+             finished by the time the back ends start. Clamped to at least one
+             payment for the case where the advance earns back late. */
+          var last = ADVANCE_MONTHS - 1;
+          if (at > last) at = Math.min(at, YEAR_MONTHS - 1);
+          var span = Math.max(last - at + 1, 1);
+          var each = bal / span;
+          for (var b = 0; b < span; b++) {
+            var ld = sched(at + b);
+            if (!ld) break;
+            out.push({ id: "pl:" + id + ":" + (at + b), dealId: id, date: ld,
+                       ym: ld.slice(0, 7), amount: each, kind: "balance" });
           }
         } else {
           /* No premium recorded, so there is nothing to earn the advance back
