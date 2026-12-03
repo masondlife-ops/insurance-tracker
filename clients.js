@@ -733,6 +733,7 @@
      note has to say what the debt does -- a number in a box called "amount
      charged back" doesn't tell you the carrier is about to withhold it from
      your next deal. */
+  var apAutoFilled = false;
   var cbWasUndated = false;   // arrived as a chargeback with no date: settled history
   var monthlyAutoFilled = false;
 
@@ -867,7 +868,101 @@
       (v > 28 ? " — short months use the last day" : "");
   }
 
+  /* AP is the annual premium, so it is twelve times the monthly -- there is no
+     reason to make anyone type both. It stops auto-filling the moment you type
+     an AP yourself, because some carriers bill annually at a discount and the
+     typed figure is then the real one. */
+  function syncApFromMonthly() {
+    var mEl = $("x-monthly"), apEl = $("x-ap"), note = $("xApNote");
+    if (!mEl || !apEl) return;
+    var m = num(mEl.value);
+    if (m != null && m > 0 && (apEl.value === "" || apAutoFilled)) {
+      apEl.value = (m * 12).toFixed(2);
+      apAutoFilled = true;
+    }
+    if (note) {
+      note.textContent = apAutoFilled && num(apEl.value) != null
+        ? "auto · 12 × " + money(m || 0) : "";
+    }
+    recalcCommission();     // AP feeds the comp guide, so commission follows
+  }
+
   function isEarnedPay() { return $("x-payas").value === "earned"; }
+
+  /* ------------------------------------------------------------------------
+     What a policy must have before it is worth saving.
+
+     Two of these are conditional, and deliberately so:
+
+     Issued date is required only once the status says the policy issued. Most
+     of the board is Submitted, Approved or Pending -- policies that have not
+     issued and cannot have an issue date. Demanding one on every save would
+     make it impossible to log a deal the day you write it, which is when you
+     actually log it.
+
+     Pays on the is required only for paid as earned, because that is the only
+     shape where it decides when money arrives from the start. On an advanced
+     deal it only times the back end in months ten to twelve, so a blank one
+     falls back to the issue day and nothing breaks.
+     ---------------------------------------------------------------------- */
+  var ISSUED_STATUSES = ["Issued", "Active", "Chargeback"];
+
+  function hasIssued() { return ISSUED_STATUSES.indexOf($("x-status").value) >= 0; }
+
+  function policyProblems(nameOk) {
+    var out = [];
+    function need(id, label) {
+      var el = $(id);
+      var v = el ? String(el.value || "").trim() : "";
+      var ok = el && el.type === "number" ? (num(v) != null && num(v) > 0) : v !== "";
+      if (!ok) out.push({ id: id, label: label });
+    }
+    if (nameOk === false) out.push({ id: "c-name", label: "Name" });
+    need("x-carrier", "Carrier");
+    need("x-type", "Policy type");
+    need("x-monthly", "Monthly premium");
+    need("x-ap", "AP");
+    if (isEarnedPay()) {
+      need("x-com-monthly", "Monthly commission");
+      need("x-payday", "Pays on the");
+    } else {
+      need("x-com", "Commission");
+    }
+    if (hasIssued()) need("x-issued-date", "Issued date");
+    return out;
+  }
+
+  /* Say what is missing and put the cursor in the first one, rather than an
+     alert that names a field you then have to go hunting for. */
+  function showPolicyProblems(probs) {
+    var box = $("formMiss");
+    document.querySelectorAll(".field.missing").forEach(function (f) {
+      f.classList.remove("missing");
+    });
+    if (!probs.length) { if (box) box.hidden = true; return false; }
+    probs.forEach(function (p) {
+      var el = $(p.id), f = el && el.closest(".field");
+      if (f) f.classList.add("missing");
+    });
+    if (box) {
+      box.hidden = false;
+      box.textContent = "Still needed: " +
+        probs.map(function (p) { return p.label; }).join(", ") + ".";
+    }
+    var first = $(probs[0].id);
+    if (first) { first.focus(); if (first.scrollIntoView) first.scrollIntoView({ block: "center" }); }
+    return true;
+  }
+
+  /* The two conditional markers, kept in step with the status and pay shape so
+     the form says what it wants before you hit Save rather than after. */
+  function syncRequiredMarks() {
+    var ir = $("xIssuedReq"), io = $("xIssuedOpt"), pr = $("xPayDayReq");
+    var issued = hasIssued();
+    if (ir) ir.hidden = !issued;
+    if (io) io.hidden = issued;
+    if (pr) pr.hidden = !isEarnedPay();
+  }
 
   function syncPayAs() {
     var earned = isEarnedPay();
@@ -976,6 +1071,15 @@
     syncPayAs();
     syncPayDayNote();
     syncChargebackFields();
+    apAutoFilled = false;
+    if ($("xApNote")) $("xApNote").textContent = "";
+    /* An older deal may have a monthly premium and no AP, from before the two
+       were linked. Derive it on open rather than making him retype what the
+       monthly already says -- it only fills a blank, so a real AP that differs
+       from twelve times the monthly (an annual-pay discount) is left alone. */
+    syncApFromMonthly();
+    syncRequiredMarks();
+    showPolicyProblems([]);
     syncPolicyType();
     recalcCommission();
   }
@@ -1063,6 +1167,12 @@
     ["x-ap", "x-target"].forEach(function (id) {
       $(id).addEventListener("input", recalcCommission);
     });
+    // Typing an AP means you meant it, so stop deriving it from the monthly.
+    $("x-ap").addEventListener("input", function () {
+      apAutoFilled = false;
+      var n = $("xApNote"); if (n) n.textContent = "";
+    });
+    $("x-monthly").addEventListener("input", syncApFromMonthly);
     // Typing a commission means you meant it; auto-fill stops overwriting it.
     $("x-com").addEventListener("input", function () { comAutoFilled = false; });
     $("x-payday").addEventListener("input", syncPayDayNote);
@@ -1071,10 +1181,26 @@
       monthlyAutoFilled = false;
       recalcCommission();
     });
-    $("x-payas").addEventListener("change", syncPayAs);
+    $("x-payas").addEventListener("change", function () {
+      syncPayAs(); syncRequiredMarks();
+    });
     // Choosing a type by hand means you meant it; stop overwriting it.
     $("x-type").addEventListener("change", function () { typeAutoFilled = "locked"; });
-    $("x-status").addEventListener("change", syncChargebackFields);
+    $("x-status").addEventListener("change", function () {
+      syncChargebackFields(); syncRequiredMarks();
+    });
+    /* Once you have been told what is missing, filling it in should clear the
+       complaint about it -- a banner that stays put while you fix things reads
+       as a form that is still refusing you. */
+    ["c-name", "x-carrier", "x-type", "x-monthly", "x-ap", "x-com",
+     "x-com-monthly", "x-payday", "x-issued-date"].forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener("input", function () {
+        if ($("formMiss") && $("formMiss").hidden) return;
+        showPolicyProblems(policyProblems(!!$("c-name").value.trim()));
+      });
+    });
     $("x-cb-amount").addEventListener("input", syncChargebackNote);
     // Typing a date is what makes an old chargeback live; from then on the
     // field behaves normally.
@@ -1180,6 +1306,8 @@
           owner = { id: existingDeal.clientId || null, name: existingDeal.client || "" };
         }
         if (!owner) { alert("Open a client first, then add the policy to their record."); return; }
+        // The client already exists in this mode, so the name is theirs.
+        if (showPolicyProblems(policyProblems(true))) return;
         var pol = readPolicy(owner);
         if (!pol) { alert("Fill in at least the carrier or the premium before saving this policy."); return; }
         savePolicy(pol, dealEditingId);
@@ -1190,6 +1318,14 @@
       }
 
       var name = $("c-name").value.trim();
+      /* A policy being saved in this mode has to clear the same bar as one
+         saved on its own -- otherwise the rules depend on which door you came
+         in by, and the gaps land in the book either way. */
+      if (sheetMode === "deal" || sheetMode === "both") {
+        if (showPolicyProblems(policyProblems(!!name))) return;
+      } else if (!name) {
+        if (showPolicyProblems([{ id: "c-name", label: "Name" }])) return;
+      }
       if (!name) return;
 
       var existing = clientByName(name);

@@ -313,6 +313,12 @@
     th, td { padding: 8px 8px; }
   }
 
+
+    .req { color: #b3261e; font-weight: 600; }
+    .field.missing input, .field.missing select { border-color: #b3261e; }
+    .form-miss { margin: 8px 0 0; padding: 9px 12px; border: 1px solid #b3261e;
+      border-radius: 9px; background: rgba(179,38,30,.07); color: #b3261e;
+      font-size: 12.5px; line-height: 1.5; }
 </style>
 
 <div class="wrap">
@@ -415,7 +421,7 @@
            feel impossible. -->
       <div id="clientSections">
       <div class="form-grid">
-        <div class="field"><label for="c-name">Name</label><input type="text" id="c-name" class="wide" required></div>
+        <div class="field"><label for="c-name">Name <span class="req">*</span></label><input type="text" id="c-name" class="wide" required></div>
         <div class="field"><label for="c-dob">Date of birth</label><input type="date" id="c-dob"></div>
         <div class="field"><label for="c-phone">Phone</label><input type="tel" id="c-phone" class="wide"></div>
         <div class="field"><label for="c-email">Email</label><input type="email" id="c-email" class="wide"></div>
@@ -462,9 +468,9 @@
         <div class="card-head"><h2 style="font-size:13px" id="policySectionTitle">Policy</h2></div>
       <div class="form-grid">
         <div class="field"><label for="x-date">Date</label><input type="date" id="x-date" required></div>
-        <div class="field"><label for="x-carrier">Carrier</label><input type="text" id="x-carrier" class="wide" list="xCarrierList" placeholder="Carrier" autocomplete="off"></div>
+        <div class="field"><label for="x-carrier">Carrier <span class="req">*</span></label><input type="text" id="x-carrier" class="wide" list="xCarrierList" placeholder="Carrier" autocomplete="off"></div>
         <div class="field"><label for="x-policy">Product</label><input type="text" id="x-policy" class="wide" list="xProductList" placeholder="Carrier product" autocomplete="off"></div>
-        <div class="field"><label for="x-type">Policy type</label>
+        <div class="field"><label for="x-type">Policy type <span class="req">*</span></label>
           <select id="x-type">
             <option value="">—</option>
             <option>Whole Life</option><option>Term</option><option>IUL</option>
@@ -472,24 +478,27 @@
           </select>
         </div>
         <div class="field"><label for="x-policynum">Policy number</label><input type="text" id="x-policynum" class="wide" placeholder="From the carrier" autocomplete="off"></div>
-        <div class="field"><label for="x-ap">AP ($)</label><input type="number" id="x-ap" class="narrow" min="0" step="0.01" placeholder="0"></div>
+        <div class="field grow"><label for="x-ap">AP ($) <span class="req">*</span></label>
+          <div class="com-row"><input type="number" id="x-ap" class="narrow" min="0" step="0.01" placeholder="0">
+          <span class="com-note" id="xApNote"></span></div>
+        </div>
         <div class="field" id="xTargetField" hidden><label for="x-target">Target premium ($)</label><input type="number" id="x-target" class="narrow" min="0" step="0.01" placeholder="from illustration"></div>
         <div class="field"><label for="x-face">Face ($)</label><input type="number" id="x-face" class="narrow" min="0" step="0.01" placeholder="0"></div>
-        <div class="field"><label for="x-monthly">Monthly ($)</label><input type="number" id="x-monthly" class="narrow" min="0" step="0.01" placeholder="0"></div>
+        <div class="field"><label for="x-monthly">Monthly premium ($) <span class="req">*</span></label><input type="number" id="x-monthly" class="narrow" min="0" step="0.01" placeholder="0"></div>
         <div class="field"><label for="x-payas">Paid</label>
           <select id="x-payas">
             <option value="advance">Advanced (9 months)</option>
             <option value="earned">Paid as earned (monthly)</option>
           </select>
         </div>
-        <div class="field grow" id="xComField"><label for="x-com">Commission ($)</label><div class="com-row"><input type="number" id="x-com" class="narrow" min="0" step="0.01" placeholder="auto"><span class="com-note" id="xComNote"></span></div></div>
+        <div class="field grow" id="xComField"><label for="x-com">Commission ($) <span class="req">*</span></label><div class="com-row"><input type="number" id="x-com" class="narrow" min="0" step="0.01" placeholder="auto"><span class="com-note" id="xComNote"></span></div></div>
         <!-- Paid as earned: no advance, so the figure that matters is what
              arrives each month for the first twelve. -->
-        <div class="field grow" id="xMonthlyField" hidden><label for="x-com-monthly">Monthly commission ($)</label>
+        <div class="field grow" id="xMonthlyField" hidden><label for="x-com-monthly">Monthly commission ($) <span class="req">*</span></label>
           <div class="com-row"><input type="number" id="x-com-monthly" class="narrow" min="0" step="0.01" placeholder="auto">
           <span class="com-note" id="xMonthlyNote"></span></div>
         </div>
-        <div class="field" id="xPayDayField"><label for="x-payday">Pays on the</label>
+        <div class="field" id="xPayDayField"><label for="x-payday">Pays on the <span class="req" id="xPayDayReq" hidden>*</span></label>
           <div class="com-row"><input type="number" id="x-payday" class="narrow" min="1" max="31" step="1" placeholder="issue day">
           <span class="com-note" id="xPayDayNote"></span></div>
         </div>
@@ -512,12 +521,14 @@
           <span class="com-note" id="xCbNote"></span></div>
         </div>
         <div class="field"><label for="x-lead">Lead type</label><input type="text" id="x-lead" class="wide" list="xLeadList" placeholder="Goat aged $3" autocomplete="off"></div>
-        <div class="field"><label for="x-issued-date">Issued date <span style="color:var(--text-muted)">(optional)</span></label><input type="date" id="x-issued-date"></div>
+        <div class="field"><label for="x-issued-date">Issued date <span class="req" id="xIssuedReq" hidden>*</span><span id="xIssuedOpt" style="color:var(--text-muted)">(optional)</span></label><input type="date" id="x-issued-date"></div>
         <div class="field grow"><label for="x-notes">Notes</label><input type="text" id="x-notes" class="wide" placeholder=""></div>
         <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" id="x-paid"> Paid</label></div>
         <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" id="x-reqs"> Requirements</label></div>
       </div>
       </div>
+
+      <div class="form-miss" id="formMiss" hidden></div>
 
       <div class="deal-actions">
         <button type="submit" class="btn" id="clientSubmit">Save</button>
@@ -539,7 +550,7 @@
 <script src="hub-schedule.js?v=2"></script>
 <script src="hub-debt.js?v=6"></script>
 <script src="hub-store.js?v=2"></script>
-<script src="clients.js?v=28"></script>
+<script src="clients.js?v=29"></script>
 <script src="hub-branding.js"></script>
 <script src="hub-prefs.js"></script>
 <script src="hub-settings.js"></script>
