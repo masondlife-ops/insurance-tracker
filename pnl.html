@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+  <meta http-equiv="cache-control" content="no-cache, must-revalidate">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PNL</title>
 <link rel="icon" href="favicon.ico" sizes="32x32">
@@ -1053,9 +1054,33 @@
      a client's record and the expenses table to the Expenses page; this page
      keeps the numbers those rows add up to. */
 
+  /* A section that throws used to render nothing at all, which reads as a page
+     that is still loading rather than one that broke. Say so instead -- a
+     visible banner beats a silent blank, because a blank sends you looking for
+     a network problem that isn't there. */
+  function renderFault(name, e) {
+    var bar = document.getElementById("renderFault");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "renderFault";
+      bar.style.cssText = "margin:12px 0;padding:10px 14px;border:1px solid #b3261e;" +
+        "border-radius:10px;background:rgba(179,38,30,.08);color:#b3261e;" +
+        "font-size:13px;line-height:1.5";
+      var host = document.querySelector(".wrap") || document.body;
+      host.insertBefore(bar, host.firstChild);
+    }
+    var names = (bar.dataset.names || "").split(",").filter(Boolean);
+    if (names.indexOf(name) < 0) names.push(name);
+    bar.dataset.names = names.join(",");
+    bar.textContent = "Couldn't draw " + names.join(", ") +
+      " on this page. Your data is safe \u2014 this is a display bug. " +
+      "Try a hard refresh (Cmd+Shift+R); if it stays, the console has the detail.";
+  }
+
   function safeRender(name, fn) {
     try { fn(); } catch (e) {
       console.error("render failed: " + name, e);
+      try { renderFault(name, e); } catch (e2) {}
     }
   }
   function render() {
