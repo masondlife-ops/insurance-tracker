@@ -883,6 +883,8 @@
   function monthDeals() { return state.deals.filter(inMonth).sort(byDate); }
   function monthExpenses() { return state.expenses.filter(inMonth).sort(byDate); }
 
+  function sum(arr, f) { return arr.reduce(function (t, r) { return t + (num(f(r)) || 0); }, 0); }
+
   /* ---------- what counted as income, and when ----------
 
      A deal is not one payment. The advance is nine months of commission paid
