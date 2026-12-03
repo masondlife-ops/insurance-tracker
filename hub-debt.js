@@ -62,6 +62,14 @@
 
      Inferred from the sign when not given, so the deal-derived events built
      before any of this existed still mean what they always meant. */
+  function cents(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+
+  function isoToday() {
+    var d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") +
+           "-" + String(d.getDate()).padStart(2, "0");
+  }
+
   function typeOf(e) {
     if (e && e.type) return e.type;
     return (e && e.amount < 0) ? "charge" : "commission";
@@ -98,15 +106,35 @@
        byId        { eventId: { earned, applied, net, carrier, debtAfter } }
        applied     total written through, across carriers
      ---------------------------------------------------------------------- */
-  function build(events) {
+  /* ------------------------------------------------------------------------
+     build(events, asOf)
+
+     Settles the whole timeline, future included -- a scheduled payment has to
+     know what it will net, or the coming-up card would promise money a balance
+     is going to eat.
+
+     But the BALANCE is a fact about today, not about 2027. Settling the future
+     as though it had happened reported a debt of zero the moment the scheduled
+     payments added up to the charge, however many months away they were: a
+     live $876 balance read "all clear · settled in full" because payments
+     running into the following July had been counted as already made.
+
+     So each pool carries two numbers: `debt`, what is owed right now, and
+     `debtLater`, what the schedule is still going to take off it. They are the
+     same thing measured at two moments, and the card needs both.
+     ---------------------------------------------------------------------- */
+  function build(events, asOf) {
     var list = (events || []).filter(function (e) {
       return e && e.carrier && num(e.amount) != null && num(e.amount) !== 0;
     }).slice().sort(sortEvents);
 
+    var today = String(asOf || "").slice(0, 10) || isoToday();
+
     var pools = {};          // normalised carrier -> pool
     var byId = {};
     var settled = [];        // every event with what it actually paid, in order
-    var applied = 0;
+    var applied = 0;         // taken off by payments that have actually happened
+    var appliedLater = 0;    // the schedule's share, still to come
 
     function pool(e) {
       var k = normCarrier(e.carrier);
@@ -114,11 +142,17 @@
         pools[k] = {
           carrier: k,
           label: String(e.carrier).trim(),   // first spelling seen wins, for display
-          debt: 0, charged: 0, written: 0, credited: 0, entries: []
+          debt: 0, debtNow: 0, debtLater: 0,
+          charged: 0, written: 0, credited: 0, entries: []
         };
       }
       return pools[k];
     }
+
+    /* Events are in date order, so the last value a pool holds while still
+       on or before today IS its balance today. Snapshot after every such
+       event rather than trying to find the boundary. */
+    function mark(p, e) { if (e.date <= today) p.debtNow = p.debt; }
 
     list.forEach(function (e) {
       var p = pool(e);
@@ -134,11 +168,12 @@
         p.debt -= settledAmt;
         p.written += settledAmt;
         p.credited += settledAmt;
-        applied += settledAmt;
+        if (e.date <= today) applied += settledAmt; else appliedLater += settledAmt;
         p.entries.push({
           type: "credit", id: e.id, date: e.date, kind: e.kind || "manual",
           label: e.label || "", amount: settledAmt, over: pay - settledAmt, debtAfter: p.debt
         });
+        mark(p, e);
         byId[e.id] = { earned: 0, applied: settledAmt, net: 0, over: pay - settledAmt,
                        carrier: p.label, debtAfter: p.debt };
         settled.push({ id: e.id, date: e.date, ym: String(e.date || "").slice(0, 7),
@@ -156,6 +191,7 @@
           type: "chargeback", id: e.id, date: e.date, kind: e.kind || "personal",
           label: e.label || "", amount: debt, debtAfter: p.debt
         });
+        mark(p, e);
         byId[e.id] = { earned: 0, applied: 0, net: 0, carrier: p.label, debtAfter: p.debt };
         settled.push({ id: e.id, date: e.date, ym: String(e.date || "").slice(0, 7),
                        carrier: p.label, type: "charge", amount: debt, net: 0, applied: 0,
@@ -167,13 +203,14 @@
       var use = Math.min(p.debt, amt);
       p.debt -= use;
       p.written += use;
-      applied += use;
+      if (e.date <= today) applied += use; else appliedLater += use;
       if (use > 0) {
         p.entries.push({
           type: "written", id: e.id, date: e.date, kind: e.kind || "personal",
           label: e.label || "", amount: use, debtAfter: p.debt
         });
       }
+      mark(p, e);
       byId[e.id] = {
         earned: amt, applied: use, net: amt - use,
         carrier: p.label, debtAfter: p.debt
@@ -184,14 +221,27 @@
                      kind: e.kind || "personal", label: e.label || "" });
     });
 
+    /* `debt` is now what is owed TODAY, which is what every caller means by
+       it. What the schedule will still take is `debtLater`, kept separately so
+       the card can say "and this is how it clears" without pretending it
+       already has. Rounded to the cent: a balance is money, and a residue of
+       1e-13 should read as clear rather than as a tenth of a penny owed. */
+    Object.keys(pools).forEach(function (k) {
+      var p = pools[k];
+      p.debtLater = cents(p.debtNow - p.debt);   // what the future pays off
+      p.debt = cents(p.debtNow);
+      delete p.debtNow;
+    });
+
     var carriers = Object.keys(pools).map(function (k) { return pools[k]; })
       .filter(function (p) { return p.charged > 0 || p.credited > 0; })
       .sort(function (a, b) { return b.debt - a.debt || b.charged - a.charged; });
 
-    var totalDebt = carriers.reduce(function (t, p) { return t + p.debt; }, 0);
+    var totalDebt = cents(carriers.reduce(function (t, p) { return t + p.debt; }, 0));
 
-    return { totalDebt: totalDebt, applied: applied, carriers: carriers,
-             byId: byId, settled: settled };
+    return { totalDebt: totalDebt, applied: cents(applied),
+             appliedLater: cents(appliedLater), asOf: today,
+             carriers: carriers, byId: byId, settled: settled };
   }
 
   /* ------------------------------------------------------------------------
@@ -326,8 +376,8 @@
   }
 
   /* Convenience for a page that only cares about its own book. */
-  function forDeals(deals, adjustments) {
-    return build(fromDeals(deals).concat(fromAdjustments(adjustments)));
+  function forDeals(deals, adjustments, asOf) {
+    return build(fromDeals(deals).concat(fromAdjustments(adjustments)), asOf);
   }
 
   /* The id build() files a deal's ADVANCE under, so a renderer can look up
