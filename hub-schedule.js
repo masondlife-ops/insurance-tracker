@@ -185,23 +185,54 @@
       }
 
       /* The part of the advance the $2,500 cap held back. It is still owed and
-         still arrives -- the carrier pays the cap now and the rest as the
-         client pays -- so leaving it out of the schedule would make a big case
-         forecast short by real money.
+         still arrives -- the carrier pays the cap now and the rest once the
+         advance has been earned back -- so leaving it out of the schedule
+         would make a big case forecast short by real money.
 
-         The even spread over the nine advance months is an approximation: the
-         exact cadence is the carrier's, and it isn't in any comp guide. It is
-         shown as its own kind so it reads as what it is rather than hiding
-         inside the back end, and a wrong one can be corrected by editing the
-         commission on the deal. */
+         WHEN it arrives, per Mason (2026-12-03): the advance is paid down by
+         the premium the client pays, and the remainder is released once the
+         premium paid adds up to the advance. So it is one payment on the month
+         that happens, NOT a trickle from month one -- which is what this used
+         to assume, and it was overstating his early months.
+
+         Still worth checking against a statement, because "adds up to" could
+         mean premium dollars (what his words say, and what this does) or the
+         commission those premiums earn, which is the same shape two or three
+         months later. If a statement says otherwise, the fix is the `earned`
+         line below: multiply the premium by the commission rate.
+
+         Shown as its own kind so it reads as what it is rather than hiding
+         inside the back end. */
       var bal = num(d.comBalance) || 0;
       if (bal > 0) {
-        var each = bal / ADVANCE_MONTHS;
-        for (var b = 1; b <= ADVANCE_MONTHS; b++) {
-          var ld = sched(b);
-          if (!ld) break;
-          out.push({ id: "pl:" + id + ":" + b, dealId: id, date: ld,
-                     ym: ld.slice(0, 7), amount: each, kind: "balance" });
+        var prem = num(d.monthly) || 0;        // the client's monthly premium
+        if (prem > 0 && adv > 0) {
+          /* Premiums land from the issue date, so payment n arrives n-1 months
+             in. Math.ceil, not round: the advance is not paid down until the
+             premium that crosses it has actually been received. */
+          var earned = prem;                   // premium dollars paid, not commission
+          var n = Math.ceil(adv / earned);
+          /* Clamped to the modelled year. With the advance scaling off the
+             same premium this cannot bite in practice, but money silently
+             falling off the end of the schedule would break the rule that a
+             month's commission is the payments that land in it. */
+          var at = Math.min(Math.max(n - 1, 0), YEAR_MONTHS - 1);
+          var rd = sched(at);
+          if (rd) {
+            out.push({ id: "pl:" + id, dealId: id, date: rd,
+                       ym: rd.slice(0, 7), amount: bal, kind: "balance" });
+          }
+        } else {
+          /* No premium recorded, so there is nothing to earn the advance back
+             against. Fall back to the old even spread rather than inventing a
+             release date -- it keeps the total right, which matters more. */
+          var each = bal / ADVANCE_MONTHS;
+          for (var b = 1; b <= ADVANCE_MONTHS; b++) {
+            var ld = sched(b);
+            if (!ld) break;
+            out.push({ id: "pl:" + id + ":" + b, dealId: id, date: ld,
+                       ym: ld.slice(0, 7), amount: each, kind: "balance" });
+          }
         }
       }
     }

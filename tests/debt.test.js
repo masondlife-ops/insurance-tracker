@@ -248,5 +248,48 @@ t('the typed carrier amount wins over the deal commission',
 t('dating it to the lapse wrongly withholds an extra payment',
   debt([Object.assign({}, moo[0], { cbDate: '2026-10-01' }), moo[1]], [], '2026-12-03').applied, 92.50);
 
+console.log('22. a capped advance releases the rest once it has earned back');
+/* Mason's Transamerica case: $10,200 AP at 60%, so a 9-month advance of
+   $4,590 that the $2,500 cap cut down. The held-back $2,090 is released on
+   the month the premium paid adds up to the advance -- 3 payments of $850
+   crosses $2,500 -- not spread from month one. */
+const capped = { id: 'cap', status: 'Issued', carrier: 'Transamerica',
+  monthly: 850, ap: 10200, com: 2500, comBalance: 2090, issuedDate: '2026-10-15' };
+const capPays = HubSchedule.payments(capped);
+const bal = capPays.filter(p => p.kind === 'balance');
+t('the held-back part is one payment, not nine', bal.length, 1);
+t('and it lands on the third premium', bal[0].date === '2026-12-15' ? 1 : 0, 1);
+t('for the whole amount', bal[0].amount, 2090);
+t('nothing arrives in November any more',
+  capPays.filter(p => p.ym === '2026-11').length, 0);
+/* The cap moves money later; it must never lose any. */
+t('the first year still totals the full commission',
+  capPays.reduce((n, p) => n + p.amount, 0), 6120);
+t('which is what firstYear says too', HubSchedule.firstYear(capped), 6120);
+t('the advance itself is still paid at issue',
+  capPays.filter(p => p.kind === 'advance')[0].date === '2026-10-15' ? 1 : 0, 1);
+/* A cheaper policy earns the advance back more slowly, so it releases later. */
+t('a smaller premium releases the balance later',
+  HubSchedule.payments(Object.assign({}, capped, { monthly: 500, com: 2500 }))
+    .filter(p => p.kind === 'balance')[0].date === '2027-02-15' ? 1 : 0, 1);
+/* Ceil, not round: the advance is not paid down until the premium that
+   crosses it has actually been received. */
+t('a premium that exactly divides the advance releases on that payment',
+  HubSchedule.payments(Object.assign({}, capped, { monthly: 1250, com: 2500 }))
+    .filter(p => p.kind === 'balance')[0].date === '2026-11-15' ? 1 : 0, 1);
+t('an uncapped deal has no balance payment at all',
+  HubSchedule.payments({ id: 'u', status: 'Issued', monthly: 100, ap: 1200,
+    com: 540, issuedDate: '2026-10-15' }).filter(p => p.kind === 'balance').length, 0);
+/* With no premium recorded there is nothing to earn the advance back against,
+   so it falls back to the even spread rather than inventing a date. */
+const noPrem = HubSchedule.payments(Object.assign({}, capped, { monthly: 0 }));
+t('no premium recorded falls back to the even spread',
+  noPrem.filter(p => p.kind === 'balance').length, 9);
+t('and still totals the same', noPrem.reduce((n, p) => n + p.amount, 0), 6120);
+/* A chargeback still stops everything from its date, the release included. */
+t('a chargeback before the release keeps the money away',
+  HubSchedule.payments(Object.assign({}, capped,
+    { status: 'Chargeback', cbDate: '2026-11-20' })).filter(p => p.kind === 'balance').length, 0);
+
 console.log('\n' + (fail ? fail + ' FAILING' : 'all pass'));
 process.exit(fail ? 1 : 0);
