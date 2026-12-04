@@ -703,13 +703,15 @@
 
 <div id="moreBackdrop"></div>
 <div id="morePop">
-  <button type="button" id="exportCsv">Export CSV</button>
+  <button type="button" id="exportBook">Export whole book</button>
+  <button type="button" id="exportCsv">Export CSV (this month)</button>
   <button type="button" id="importBtn">Import CSV</button>
   <button type="button" id="backupBtn">Backup</button>
   <button type="button" id="restoreBtn">Restore</button>
 </div>
 <script src="comp-guide.js"></script>
 <script src="comp-calc.js"></script>
+<script src="export-book.js?v=1"></script>
 <script src="policy-type.js?v=3"></script>
 <script src="hub-schedule.js?v=4"></script>
 <script src="hub-debt.js?v=6"></script>
@@ -1762,6 +1764,31 @@
     ]);
     var csv = rows.map(function (r) { return r.map(csvCell).join(","); }).join("\n");
     download("pnl-" + currentMonth + ".csv", csv, "text/csv");
+  });
+
+  /* The whole book in one file: every policy ever written, each carrying that
+     client's details, plus any client with no policy yet. The month export
+     above is still there for a month's figures -- this is the one for taking
+     a book somewhere else, or handing it to whoever it belongs to.
+
+     It carries SSNs and bank details, so it says so before it downloads
+     rather than after. */
+  $("exportBook").addEventListener("click", function () {
+    var clients = state.clients || [];
+    var sensitive = (clients.some(function (c) {
+      return c && (c.ssn || (c.bank && (c.bank.name || c.bank.routing || c.bank.account)));
+    }))
+      ? confirm("This file includes your clients' Social Security numbers and bank details " +
+                "in plain text.\n\nOK to include them.\nCancel to leave those columns out " +
+                "-- everything else still exports.")
+      : true;
+
+    var csv = ExportBook.build({
+      deals: state.deals || [],
+      clients: clients,
+      sensitive: sensitive
+    });
+    download(ExportBook.filename(), csv, "text/csv;charset=utf-8");
   });
 
   /* ---------- CSV import ---------- */
