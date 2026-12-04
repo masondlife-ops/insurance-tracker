@@ -518,8 +518,8 @@
 <div class="auth-gate" id="authGate">
   <form class="auth-card" id="authForm">
     <h2 id="authTitle">Log in</h2>
-    <p class="auth-sub">Your deals and PNL sync across all your devices.</p>
-    <div>
+    <p class="auth-sub" id="authSub">Your deals and PNL sync across all your devices.</p>
+    <div id="authEmailRow">
       <label for="authEmail">Email</label>
       <input type="email" id="authEmail" autocomplete="email" required>
     </div>
@@ -2217,6 +2217,19 @@
   var cloudOn = !!(cloudCfg.url && cloudCfg.anonKey);
   var sb = null, cloudUser = null, cloudSaveTimer = null, authMode = "signin";
 
+  /* An invited agent has no password. Supabase mails them a one-time link that
+     lands here with the token in the #fragment and type=invite alongside it.
+     The SDK consumes that fragment and clears it the moment the client is
+     created, so the action has to be read off the URL first. Without this the
+     invite silently signs them in, they never set a password, and they can
+     never get back in again -- so needPassword holds the app shut until they
+     have one. Password resets (type=recovery) come through the same door. */
+  var pendingAuthAction = (function () {
+    var m = /[#&?]type=([a-z_]+)/.exec((location.hash || "") + "&" + (location.search || ""));
+    return m ? m[1] : "";
+  })();
+  var needPassword = pendingAuthAction === "invite" || pendingAuthAction === "recovery";
+
   function setSyncPill(txt, cls) {
     var el = $("syncPill");
     if (!el) return;
@@ -2347,6 +2360,24 @@
 
   function setAuthMode(mode) {
     authMode = mode;
+    if (mode === "setpass") {
+      $("authTitle").textContent = pendingAuthAction === "recovery" ? "Choose a new password" : "Welcome \u2014 set your password";
+      $("authSub").textContent = pendingAuthAction === "recovery"
+        ? "Pick a new password for your account."
+        : "Your account is ready. Pick a password and you are in.";
+      $("authEmailRow").style.display = "none";
+      $("authEmail").required = false;
+      $("authPass").setAttribute("autocomplete", "new-password");
+      $("authPass").setAttribute("minlength", "8");
+      $("authPass").value = "";
+      $("authSubmit").textContent = "Set password and continue";
+      $("authErr").textContent = "";
+      $("authSwitch").innerHTML = '<span style="color:var(--text-muted)">At least 8 characters.</span>';
+      return;
+    }
+    $("authEmailRow").style.display = "";
+    $("authEmail").required = true;
+    $("authSub").textContent = "Your deals and PNL sync across all your devices.";
     var signin = mode === "signin";
     $("authTitle").textContent = signin ? "Log in" : "Create account";
     $("authSubmit").textContent = signin ? "Log in" : "Create account";
@@ -2425,6 +2456,26 @@
       var pass = $("authPass").value;
       $("authErr").textContent = "";
       $("authSubmit").disabled = true;
+      if (authMode === "setpass") {
+        if (pass.length < 8) {
+          $("authErr").textContent = "Use at least 8 characters.";
+          $("authSubmit").disabled = false;
+          return;
+        }
+        sb.auth.updateUser({ password: pass }).then(function (res) {
+          $("authSubmit").disabled = false;
+          if (res.error) { $("authErr").textContent = res.error.message; return; }
+          /* The password is set, so the gate can come down. onAuthStateChange
+             already fired while needPassword was up and was ignored, which is
+             why onAuthed is called by hand here. */
+          needPassword = false;
+          pendingAuthAction = "";
+          $("authGate").classList.remove("show");
+          var u = res.data && res.data.user;
+          if (u && !cloudUser) onAuthed(u);
+        });
+        return;
+      }
       var op = /* Invite-only: never fall through to signUp, even if the mode were
          somehow set to it. Supabase refuses it server-side too. */
       (authMode === "signin" || (window.HUB_CLOUD && window.HUB_CLOUD.inviteOnly))
@@ -2442,15 +2493,25 @@
     });
     $("logoutBtn").addEventListener("click", function () { sb.auth.signOut(); });
 
-    sb.auth.onAuthStateChange(function (_evt, session) {
-      if (session && session.user) { if (!cloudUser) onAuthed(session.user); }
-      else if (cloudUser !== null) onSignedOut();
+    sb.auth.onAuthStateChange(function (evt, session) {
+      if (evt === "PASSWORD_RECOVERY") needPassword = true;
+      if (session && session.user) {
+        if (needPassword) { $("authGate").classList.add("show"); setAuthMode("setpass"); return; }
+        if (!cloudUser) onAuthed(session.user);
+      } else if (cloudUser !== null) onSignedOut();
     });
 
     sb.auth.getSession().then(function (res) {
       var session = res.data && res.data.session;
-      if (session && session.user) onAuthed(session.user);
-      else $("authGate").classList.add("show");
+      if (session && session.user && !needPassword) { onAuthed(session.user); return; }
+      $("authGate").classList.add("show");
+      if (session && session.user && needPassword) setAuthMode("setpass");
+      else if (needPassword) {
+        /* The link was already used, or it expired on the way here. */
+        needPassword = false;
+        setAuthMode("signin");
+        $("authErr").textContent = "That link has expired or was already used. Ask your agency owner to send a new invite.";
+      }
     });
   }
 
