@@ -179,6 +179,16 @@
   /* Dense contexts keep their own rhythm; rows stay tappable without growing. */
   td .btn, td .mini, td input, td select,
   th .btn, th .mini { min-height: 36px; min-width: 36px; }
+  /* The remove column stays quiet until you're looking for it: the button is
+     only drawn on hover or keyboard focus, so a roster of people you are
+     keeping doesn't read as a row of delete buttons. */
+  .rm-cell { width: 1%; white-space: nowrap; text-align: right; }
+  .rm-cell .rm-agent { opacity: 0; transition: opacity .12s ease; }
+  tbody tr:hover .rm-cell .rm-agent, .rm-cell .rm-agent:focus-visible { opacity: 1; }
+  .rm-agent:hover { color: var(--danger); border-color: var(--danger); }
+  .gone { font-size: 11.5px; color: var(--text-muted); border: 1px solid var(--border);
+          border-radius: 999px; padding: 2px 8px; }
+  @media (hover: none) { .rm-cell .rm-agent { opacity: 1; } }
 
   :focus-visible {
     outline: 2px solid var(--series-1);
@@ -329,7 +339,7 @@
             <thead><tr>
               <th>Agent</th><th>Agency</th><th class="num">Level</th><th class="num">Deals</th>
               <th class="num">Submitted AP</th><th class="num">Issued AP</th>
-              <th class="num">Their comm.</th><th class="num">Your override</th>
+              <th class="num">Their comm.</th><th class="num">Your override</th><th></th>
             </tr></thead>
             <tbody id="prodBody"></tbody>
             <tfoot id="prodFoot"></tfoot>
@@ -667,7 +677,12 @@
       return { m: m, sum: sum, name: (m.agent_name || "Agent"), level: lvl, n: deals.length,
                submitted: submitted, issued: issued, theirComm: theirComm, ovr: ovr, unknown: unknown,
                activity: mo.activity || {}, deals: deals, agencyName: m.agency_name || null,
-               cappedAt: depth > 0 ? capLevel : null };
+               cappedAt: depth > 0 ? capLevel : null,
+               agentId: m.agent_id, removed: !!m.removed, removedAt: m.removedAt,
+               /* Only your own direct members are yours to remove. Someone who
+                  came up through a sub-agency belongs to that owner's roster,
+                  not yours. */
+               canRemove: depth === 0 && !m.removed };
     });
 
     // sort by override desc, then issued AP
@@ -713,12 +728,19 @@
         '<td class="num">' + money(r.issued) + "</td>" +
         '<td class="num">' + money(r.theirComm) + "</td>" +
         '<td class="num ovr"' + (r.cappedAt ? ' title="Capped at ' + esc(r.agencyName || "their sub-agency") + '\'s contract level (' + esc(r.cappedAt) + ')"' : '') +
-          '>' + (ownerLevel ? money(r.ovr) : "—") + "</td></tr>";
+          '>' + (ownerLevel ? money(r.ovr) : "—") + "</td>" +
+        '<td class="rm-cell">' + (
+          r.removed
+            ? '<span class="gone" title="Removed ' + esc(fmtDay(String(r.removedAt || "").slice(0, 10))) + ' \u00b7 their past numbers are kept">removed</span>'
+            : (r.canRemove
+                ? '<button type="button" class="mini rm-agent" data-id="' + esc(r.agentId) + '" data-name="' + esc(r.name) + '">Remove</button>'
+                : '')
+        ) + "</td></tr>";
     }).join("");
     $("prodFoot").innerHTML = rows.length
       ? '<tr><td>Total</td><td></td><td class="num"></td><td class="num">' + t.n + '</td><td class="num">' + money(t.submitted) +
         '</td><td class="num">' + money(t.issued) + '</td><td class="num">' + money(t.theirComm) +
-        '</td><td class="num ovr">' + (ownerLevel ? money(t.ovr) : "—") + "</td></tr>"
+        '</td><td class="num ovr">' + (ownerLevel ? money(t.ovr) : "—") + "</td><td></td></tr>"
       : "";
     $("prodEmpty").style.display = members.length ? "none" : "";
     $("prodHint").textContent = monthLabel(currentMonth);
@@ -918,7 +940,11 @@
       var rolled = data.members || [];
       subAgencies = (data.children || []).map(function (c) { return c.name; });
       parentName = data.parent_name || null;
-      members = rolled.map(function (r) { return { agent_id: r.agent_id, agent_name: r.agent_name, agency_name: r.agency_name, depth: r.depth || 0, cap_level: r.cap_level }; });
+      members = rolled.map(function (r) { return { agent_id: r.agent_id, agent_name: r.agent_name, agency_name: r.agency_name, depth: r.depth || 0, cap_level: r.cap_level,
+        /* A removed agent stays in the roll-up on purpose -- their past months
+           are frozen into the membership row, so the books still reconcile.
+           They just can't add to it any more. */
+        removed: !!r.removed, removedAt: r.removed_at || null }; });
       summaries = {};
       rolled.forEach(function (r) { summaries[r.agent_id] = r.data || {}; });
     });
@@ -1054,6 +1080,38 @@
       render();
     });
   })();
+
+  /* Removing an agent. Delegated, because the table is rebuilt on every
+     render and per-row listeners would be re-bound each time.
+
+     This does NOT delete anything: remove_agent() freezes a copy of their
+     numbers onto the membership row, so your past months still reconcile
+     after they are gone. They lose the team view and drop off the
+     leaderboard; their own account and their own book are untouched. */
+  $("prodBody").addEventListener("click", function (ev) {
+    var btn = ev.target.closest ? ev.target.closest(".rm-agent") : null;
+    if (!btn) return;
+    var id = btn.getAttribute("data-id");
+    var name = btn.getAttribute("data-name") || "this agent";
+    if (!confirm("Remove " + name + " from your agency?\n\nThey lose access to the team leaderboard and stop appearing as a current agent. Their production so far STAYS in your roll-up, frozen as it is today. Their own account and data are not touched."))
+      return;
+    btn.disabled = true;
+    btn.textContent = "Removing…";
+    sb.rpc("remove_agent", { p_agent_id: id }).then(function (res) {
+      if (res.error) throw res.error;
+      if (res.data === false) {
+        /* The row was already gone, or they belong to a sub-agency rather
+           than to you -- say which rather than silently doing nothing. */
+        alert("Couldn't remove " + name + ". They may already have been removed, or they belong to a sub-agency, in which case that agency's owner has to do it.");
+        btn.disabled = false; btn.textContent = "Remove";
+        return;
+      }
+      return loadTeam().then(render);
+    }).catch(function (e) {
+      btn.disabled = false; btn.textContent = "Remove";
+      alert("Couldn't remove " + name + ": " + (e && e.message ? e.message : e));
+    });
+  });
 
   $("prevMonth").addEventListener("click", function () { currentMonth = shiftMonth(currentMonth, -1); render(); });
   $("nextMonth").addEventListener("click", function () { currentMonth = shiftMonth(currentMonth, 1); render(); });
