@@ -388,7 +388,7 @@
 </div>
 
 <script src="../comp-guide.js"></script>
-<script src="../hub-branding.js"></script>
+<script src="../hub-branding.js?v=3"></script>
 <script src="../logo-prep.js?v=1"></script>
 <script src="../hub-prefs.js"></script>
 <script src="../hub-settings.js"></script>
@@ -992,7 +992,11 @@
     LogoPrep.prepare(file).then(function (out) {
       var b = brandingOf();
       b.logoUrl = out.dataUrl;
-      if (!b.name && agency && agency.name) b.name = agency.name;
+      /* Deliberately does NOT set branding.name. With it set, hub-branding
+         puts the agency name above every page title and rewrites the tab
+         title too; the logo on its own is the look he wants. Anything already
+         in the row is left alone rather than stripped, in case it was put
+         there on purpose. */
       return saveBranding(b).then(function () {
         logoSay("Saved \u2014 " + out.w + "\u00d7" + out.h + ", " + Math.round(out.bytes / 1024) + "KB. Your agents see it on their next load.");
       });
