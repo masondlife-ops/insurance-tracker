@@ -96,10 +96,14 @@
   header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
   header h1 { font-size: 20px; font-weight: 600; }
   header .sub { color: var(--text-muted); font-size: 14px; }
-  .contract-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
-  .contract-pick label { color: var(--text-muted); }
-  .contract-pick select { width: auto; font-size: 14px; padding: 2px 8px; }
-  .contract-nudge { color: var(--text-secondary); font-style: italic; }
+  /* Deliberately the same shape as .goal-set: 14px muted label, a control at
+     the site's standard height. Controls carry a 44px min-height for touch, so
+     shrinking the select to suit a smaller label just makes it the one odd
+     control on the page. */
+  .contract-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+                  font-size: 14px; color: var(--text-muted); margin-bottom: 16px; }
+  .contract-bar select { width: auto; }
+  .contract-nudge { color: var(--text-secondary); margin-left: 4px; }
   .contract-nudge[hidden] { display: none; }
   .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .month-nav { display: flex; align-items: center; gap: 2px; padding: 2px;
@@ -550,19 +554,7 @@
   <header>
     <div>
       <h1 data-brand-name>PNL</h1>
-      <div class="sub">
-        <!-- Contract level sits here, under the title, rather than inside the
-             settings panel. It is the number every commission on this page is
-             figured from, and a new agent who never finds it sees their deals
-             priced off nothing -- so it belongs where they cannot miss it. The
-             shared Settings panel still carries a copy for the other pages;
-             hub-contract.js keeps the two in step. -->
-        <div class="contract-pick">
-          <label for="contractLevel">Contract level</label>
-          <select id="contractLevel" aria-label="Your contract level"><option value="">Set level&hellip;</option></select>
-          <span class="contract-nudge" id="contractNudge">set this so new deals price themselves</span>
-        </div>
-      </div>
+      <div class="sub"></div>
     </div>
     <div class="toolbar">
       <div class="month-nav">
@@ -581,6 +573,21 @@
   </header>
 
   <div id="pnlView">
+
+  <!-- Contract level, on the page rather than three taps into the settings
+       slide-over: it is the number every commission below is figured from, and
+       an agent who never finds it has their deals priced off nothing.
+
+       It sits here and not in <header> on purpose. hub-shell.js lifts the
+       header into a slim top bar sized for a 17px title, so a label and a
+       select dropped in there stretched the bar and threw the month nav out of
+       line with it. The settings panel still carries its own copy for the
+       pages that have no other way in; hub-contract.js keeps the two in step. -->
+  <div class="contract-bar">
+    <label for="contractLevel">Contract level</label>
+    <select id="contractLevel" aria-label="Your contract level"><option value="">Set level&hellip;</option></select>
+    <span class="contract-nudge" id="contractNudge">set this so new deals price themselves</span>
+  </div>
 
   <!-- The month's answer first, at a size you can read across a desk, with the
        two numbers it is made of underneath. Everything below is detail. -->
