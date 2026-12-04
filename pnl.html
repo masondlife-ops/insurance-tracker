@@ -548,7 +548,7 @@
     <a href="expenses.html" class="hub-tab" id="expTab">Expenses</a>
     <a href="dashboard.html" class="hub-tab">Requirements</a>
     <a href="carriers.html" class="hub-tab">Carrier links</a>
-    <a href="leaderboard.html" class="hub-tab" id="boardTab" style="display:none">Leaderboard</a>
+    <a href="leaderboard.html" class="hub-tab" id="boardTab">Leaderboard</a>
         <a href="owner/" class="hub-tab" id="ownerTab" style="display:none">Agency</a>
   </nav>
   <header>
@@ -2421,15 +2421,12 @@
 
   // The Agency tab only exists for people who actually own an agency.
   // Nothing is hardcoded — it's driven by the same permissions as the data.
-  // Leaderboard tab: only for people who belong to an agency
-  function revealBoardTab() {
-    var c = (typeof sb !== "undefined") ? sb : null;
-    var uid = (typeof cloudUser !== "undefined" && cloudUser) ? cloudUser.id : ((typeof user !== "undefined" && user) ? user.id : null);
-    if (!c || !uid) return;
-    c.from("agency_members").select("agency_id").eq("agent_id", uid).limit(1).then(function (res) {
-      if (!res.error && res.data && res.data.length) { var t = document.getElementById("boardTab"); if (t) t.style.display = ""; }
-    }, function () {});
-  }
+  /* The Leaderboard tab used to be hidden unless you already belonged to an
+     agency -- but joining one is done ON the Leaderboard page, so the only
+     people who needed it were the only people who could not see it. The tab
+     is now always shown and the page handles the empty state itself ("Not in
+     an agency yet", with the code box). This also drops a membership query
+     from every page load. */
 
   function revealOwnerTab() {
     if (!cloudOn || !cloudUser || !sb) return;
@@ -2437,9 +2434,6 @@
       if (!res.error && res.data) {
         var t = document.getElementById("ownerTab");
         if (t) t.style.display = "";
-        // owners belong to their own agency, so show the leaderboard too
-        var b = document.getElementById("boardTab");
-        if (b) b.style.display = "";
       }
     }, function () {});
   }
@@ -2450,7 +2444,6 @@
     $("acctBox").classList.add("show");
     $("acctEmail").textContent = user.email || "";
     revealOwnerTab();
-    revealBoardTab();
     if (window.HubPrefs) HubPrefs.attachCloud(sb, user.id).then(function () { if (window.HubSettings) HubSettings.refresh(); });
     // Brand bar comes from the caller's own agency row (my_branding()), not from
     // a hardcoded header -- see hub-branding.js. Null for anyone unbranded.
