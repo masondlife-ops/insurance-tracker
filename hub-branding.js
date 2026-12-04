@@ -104,7 +104,12 @@
       img.alt = cfg.name || "";
 
       // Agency name above the page name; the page name goes back in the <h1>.
-      var label = nameFromPrefs() || cfg.name || "";
+      /* Was nameFromPrefs() || cfg.name. The "Hub name" preference it read was
+         removed on 2026-12-03 and the helper went with it, leaving this call
+         to throw -- which it did on every apply(), so the whole brand bar was
+         dead the moment any agency got a logo. The agency's own name is the
+         only source left. */
+      var label = cfg.name || "";
       var eye = document.getElementById("hubBrandEyebrow");
       if (label) {
         if (!eye) {

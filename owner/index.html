@@ -161,6 +161,13 @@
   .setup .field { margin-bottom: 12px; }
   .setup input { width: 100%; }
   .code-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  /* The checker shows through a transparent logo, so a white-on-white or
+     black-on-black PNG can still be seen for what it is. */
+  .logo-preview { display: inline-flex; align-items: center; padding: 4px 6px; border: 1px solid var(--baseline); border-radius: 6px;
+    background-image: linear-gradient(45deg, var(--baseline) 25%, transparent 25%, transparent 75%, var(--baseline) 75%),
+      linear-gradient(45deg, var(--baseline) 25%, transparent 25%, transparent 75%, var(--baseline) 75%);
+    background-size: 10px 10px; background-position: 0 0, 5px 5px; }
+  .logo-preview img { height: 30px; width: auto; display: block; }
   .code-pill { font-size: 18px; font-weight: 600; letter-spacing: .12em; padding: 6px 14px; border-radius: 8px; background: var(--series-1-soft); color: var(--series-1); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .note { font-size: 12px; color: var(--text-muted); }
 /* --- Viewport, hit-target, focus and motion baseline --- */
@@ -317,7 +324,14 @@
           <button class="mini" id="deleteAgency" title="Remove this agency">Delete agency</button>
         </div>
       </div>
-      
+      <div class="code-row" id="logoRow">
+        <span class="note">Agency logo:</span>
+        <span class="logo-preview" id="logoPreviewWrap" hidden><img id="logoPreview" alt="Agency logo"></span>
+        <input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden>
+        <button class="mini" id="logoPick">Choose image…</button>
+        <button class="mini" id="logoRemove" hidden>Remove logo</button>
+        <span class="note" id="logoNote">Shown in the header for you and every agent in your agency.</span>
+      </div>
     </div>
 
     <div class="card" style="margin-bottom:16px" id="structureCard">
@@ -395,6 +409,7 @@
 
 <script src="../comp-guide.js"></script>
 <script src="../hub-branding.js"></script>
+<script src="../logo-prep.js?v=1"></script>
 <script src="../hub-prefs.js"></script>
 <script src="../hub-settings.js"></script>
 <script src="../hub-contract.js"></script>
@@ -957,9 +972,79 @@
     $("agencyTitle").textContent = agency.name;
     $("agencyName").textContent = "";
     $("joinCode").textContent = agency.join_code;
+    renderLogo();
     renderStructure();
     render();
   }
+
+  /* ---------- agency logo ----------
+     The logo lives in the agency row as a data URL (see logo-prep.js for why
+     there is no storage bucket). Writing it here is the only way one gets in;
+     reading it back out is hub-branding.js's job, on every page, for every
+     agent in the agency. */
+  function brandingOf() {
+    var b = (agency && agency.branding && typeof agency.branding === "object") ? agency.branding : {};
+    return JSON.parse(JSON.stringify(b));
+  }
+  function renderLogo() {
+    var url = brandingOf().logoUrl || "";
+    var wrap = $("logoPreviewWrap");
+    wrap.hidden = !url;
+    if (url) $("logoPreview").src = url;
+    $("logoRemove").hidden = !url;
+    $("logoPick").textContent = url ? "Replace\u2026" : "Choose image\u2026";
+  }
+  function logoSay(msg, bad) {
+    var n = $("logoNote");
+    n.textContent = msg;
+    n.style.color = bad ? "var(--loss, #c0392b)" : "";
+  }
+  /* Writes the whole branding object back. Read-modify-write off the row we
+     already loaded, so setting a logo never drops a name or accent somebody
+     set by hand in the SQL editor. */
+  function saveBranding(next) {
+    var keys = Object.keys(next || {}).filter(function (k) {
+      return next[k] !== null && next[k] !== undefined && next[k] !== "";
+    });
+    var payload = keys.length ? next : null;
+    return sb.from("agencies").update({ branding: payload }).eq("owner_id", user.id)
+      .then(function (res) {
+        if (res.error) throw res.error;
+        agency.branding = payload;
+        renderLogo();
+        // Show it in this page's own header straight away, rather than making
+        // him reload to find out whether it worked.
+        if (window.HubBranding) {
+          HubBranding.apply(payload && payload.logoUrl ? payload : null);
+        }
+      });
+  }
+  $("logoPick").addEventListener("click", function () { $("logoFile").click(); });
+  $("logoFile").addEventListener("change", function () {
+    var file = this.files && this.files[0];
+    this.value = "";                       // so picking the same file twice fires
+    if (!file) return;
+    if (!window.LogoPrep) { logoSay("Logo tools didn't load \u2014 reload the page.", true); return; }
+    logoSay("Working\u2026");
+    LogoPrep.prepare(file).then(function (out) {
+      var b = brandingOf();
+      b.logoUrl = out.dataUrl;
+      if (!b.name && agency && agency.name) b.name = agency.name;
+      return saveBranding(b).then(function () {
+        logoSay("Saved \u2014 " + out.w + "\u00d7" + out.h + ", " + Math.round(out.bytes / 1024) + "KB. Your agents see it on their next load.");
+      });
+    }).catch(function (e) {
+      logoSay((e && e.message) || "That didn't work.", true);
+    });
+  });
+  $("logoRemove").addEventListener("click", function () {
+    if (!confirm("Remove the agency logo? You and your agents go back to the plain header.")) return;
+    var b = brandingOf();
+    delete b.logoUrl;
+    logoSay("Working\u2026");
+    saveBranding(b).then(function () { logoSay("Removed."); })
+      .catch(function (e) { logoSay((e && e.message) || "That didn't work.", true); });
+  });
 
   /* ---------- agency structure: attach/detach a parent, list sub-agencies ---------- */
   var parentName = null;   // filled in by the last agency_rollup() call
