@@ -96,15 +96,15 @@
   header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
   header h1 { font-size: 20px; font-weight: 600; }
   header .sub { color: var(--text-muted); font-size: 14px; }
-  /* Deliberately the same shape as .goal-set: 14px muted label, a control at
-     the site's standard height. Controls carry a 44px min-height for touch, so
-     shrinking the select to suit a smaller label just makes it the one odd
-     control on the page. */
-  .contract-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-                  font-size: 14px; color: var(--text-muted); margin-bottom: 16px; }
+  /* Sits in the top bar beside the month nav, so it is shaped like a toolbar
+     control: 14px muted label, the site's standard control height (everything
+     carries a 44px min-height for touch). Until a level is picked the select
+     says "Set level…" and gets a soft outline, which is the whole prompt --
+     a sentence of explanation does not fit in a toolbar, so it is the title. */
+  .contract-bar { display: flex; align-items: center; gap: 6px;
+                  font-size: 14px; color: var(--text-muted); }
   .contract-bar select { width: auto; }
-  .contract-nudge { color: var(--text-secondary); margin-left: 4px; }
-  .contract-nudge[hidden] { display: none; }
+  .contract-bar.unset select { border-color: var(--series-1); }
   .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .month-nav { display: flex; align-items: center; gap: 2px; padding: 2px;
                border: 1px solid var(--border); background: var(--surface-1); border-radius: 9px; }
@@ -562,6 +562,17 @@
         <span class="label" id="monthLabel"></span>
         <button class="btn icon" id="nextMonth" title="Next month">&#9654;</button>
       </div>
+
+      <!-- Contract level rides with the month nav rather than under the page
+           title. hub-shell.js sends the first header child to the top bar's
+           title block and everything after it to the actions side, so this has
+           to live inside .toolbar to land beside the arrows. The actions side
+           already carries 44px buttons, which is why a control fits here and
+           did not fit next to the title. -->
+      <div class="contract-bar" id="contractBar" title="Your contract level. New deals are priced from it.">
+        <label for="contractLevel">Contract</label>
+        <select id="contractLevel" aria-label="Your contract level"><option value="">Set level&hellip;</option></select>
+      </div>
       <input type="file" id="importFile" accept=".csv,text/csv" style="display:none" aria-label="Choose a CSV file to import">
       <input type="file" id="restoreFile" accept=".json" style="display:none" aria-label="Choose a backup file to restore">
       <div class="side-controls">
@@ -574,20 +585,6 @@
 
   <div id="pnlView">
 
-  <!-- Contract level, on the page rather than three taps into the settings
-       slide-over: it is the number every commission below is figured from, and
-       an agent who never finds it has their deals priced off nothing.
-
-       It sits here and not in <header> on purpose. hub-shell.js lifts the
-       header into a slim top bar sized for a 17px title, so a label and a
-       select dropped in there stretched the bar and threw the month nav out of
-       line with it. The settings panel still carries its own copy for the
-       pages that have no other way in; hub-contract.js keeps the two in step. -->
-  <div class="contract-bar">
-    <label for="contractLevel">Contract level</label>
-    <select id="contractLevel" aria-label="Your contract level"><option value="">Set level&hellip;</option></select>
-    <span class="contract-nudge" id="contractNudge">set this so new deals price themselves</span>
-  </div>
 
   <!-- The month's answer first, at a size you can read across a desk, with the
        two numbers it is made of underneath. Everything below is detail. -->
@@ -1549,8 +1546,8 @@
     if (!sel) return;
     var saved = getSetting("contractLevel");
     sel.value = (saved == null ? "" : String(saved));
-    var nudge = $("contractNudge");
-    if (nudge) nudge.hidden = !!sel.value;
+    var bar = $("contractBar");
+    if (bar) bar.classList.toggle("unset", !sel.value);
   }
 
   (function initContractLevel() {
