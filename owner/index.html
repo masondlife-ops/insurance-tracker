@@ -364,26 +364,6 @@
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-head">
-        <h2>Activity by agent <span class="hint">this month</span></h2>
-        <button class="btn secondary small" id="actToggle" type="button">Hide</button>
-      </div>
-      <div id="actWrap">
-        <div class="table-scroll">
-          <table>
-            <thead><tr>
-              <th>Agent</th><th class="num">Dials</th><th class="num">Pickups</th>
-              <th class="num">Convos</th><th class="num">Appts</th><th class="num">Presentations</th><th class="num">Sold</th>
-            </tr></thead>
-            <tbody id="actBody"></tbody>
-            <tfoot id="actFoot"></tfoot>
-          </table>
-        </div>
-        <div class="empty" id="actEmpty" style="display:none">No call activity logged by your team this month.</div>
-      </div>
-    </div>
-
     <div class="card" style="margin-top:16px">
       <div class="card-head">
         <h2>All agency deals <span class="hint" id="allDealsHint"></span></h2>
@@ -692,7 +672,7 @@
       });
       return { m: m, sum: sum, name: (m.agent_name || "Agent"), level: lvl, n: deals.length,
                submitted: submitted, issued: issued, theirComm: theirComm, ovr: ovr, unknown: unknown,
-               activity: mo.activity || {}, deals: deals, agencyName: m.agency_name || null,
+               deals: deals, agencyName: m.agency_name || null,
                cappedAt: depth > 0 ? capLevel : null,
                agentId: m.agent_id, removed: !!m.removed, removedAt: m.removedAt,
                /* Only your own direct members are yours to remove. Someone who
@@ -765,23 +745,6 @@
       $("prodWarn").textContent = "⚠ " + t.unknown + " deal" + (t.unknown === 1 ? "" : "s") +
         " couldn't be scored for override — the carrier/product isn't in the comp guide, the agent hasn't set their contract level, or (for deals from a sub-agency) that sub-agency's owner hasn't set theirs.";
     } else $("prodWarn").style.display = "none";
-
-    var actRows = rows.filter(function (r) {
-      var a = r.activity; return a && (a.dials || a.pickups || a.convos || a.appointments || a.presentations || a.sold);
-    });
-    $("actBody").innerHTML = actRows.map(function (r) {
-      var a = r.activity;
-      return "<tr><td class=\"agent-name\">" + esc(r.name) + "</td>" +
-        '<td class="num">' + (a.dials||0) + '</td><td class="num">' + (a.pickups||0) + '</td><td class="num">' + (a.convos||0) +
-        '</td><td class="num">' + (a.appointments||0) + '</td><td class="num">' + (a.presentations||0) + '</td><td class="num">' + (a.sold||0) + "</td></tr>";
-    }).join("");
-    var at = { dials:0, pickups:0, convos:0, appointments:0, presentations:0, sold:0 };
-    actRows.forEach(function (r) { Object.keys(at).forEach(function (k) { at[k] += (r.activity[k] || 0); }); });
-    $("actFoot").innerHTML = actRows.length
-      ? '<tr><td>Total</td><td class="num">' + at.dials + '</td><td class="num">' + at.pickups + '</td><td class="num">' + at.convos +
-        '</td><td class="num">' + at.appointments + '</td><td class="num">' + at.presentations + '</td><td class="num">' + at.sold + "</td></tr>"
-      : "";
-    $("actEmpty").style.display = actRows.length ? "none" : "";
 
     renderAgencyGoal(aIssued);
     renderAllDeals(rows, p);
@@ -1229,7 +1192,6 @@
     apply();
   }
   makeCollapse("agentHub.owner.prodCollapsed.v1", "prodWrap", "prodToggle", { defaultOpen: true, openLabel: "Hide", closedLabel: "Show list" });
-  makeCollapse("agentHub.owner.actCollapsed.v1", "actWrap", "actToggle", { defaultOpen: true, openLabel: "Hide", closedLabel: "Show list" });
   makeCollapse("agentHub.owner.allDealsCollapsed.v1", "allDealsWrap", "allDealsToggle", { defaultOpen: false, openLabel: "Hide list", closedLabel: "Show list" });
 
   /* ---------- theme ---------- */
