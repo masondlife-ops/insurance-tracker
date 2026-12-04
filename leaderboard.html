@@ -113,6 +113,9 @@
   .agency-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .agency-link { font-size: 14px; color: var(--text-muted); text-decoration: underline; cursor: pointer; }
   .agency-link:hover { color: var(--text-secondary); }
+  .left-tag { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em;
+    color: var(--text-muted); border: 1px solid var(--border); border-radius: 999px;
+    padding: 1px 6px; margin-left: 6px; vertical-align: middle; }
   .agency-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; background: var(--page);
     border: 1px solid var(--baseline); border-radius: 999px; padding: 3px 6px 3px 12px; margin-right: 6px; }
   .agency-chip .mini { padding: 2px 8px; }
@@ -337,11 +340,23 @@
     if (!board) return;
     $("pageTitle").textContent = board.agency_name || "Agency Leaderboard";
 
-    var rows = (board.members || []).map(function (m) {
+    /* Someone who has left still belongs on the months they produced in --
+       dropping them outright would quietly lower the agency's history, and
+       make this page disagree with the owner's roll-up about the same month.
+       They disappear from the month they left onward, and nothing else.
+
+       The figures are already correct without this: the server trims a
+       departed agent's months at their leaving date, so later months come
+       back empty. This is about PRESENCE -- without it they'd sit on every
+       later board at zero, reading as a current agent who sold nothing. */
+    var rows = (board.members || []).filter(function (m) {
+      if (!m.removed_at) return true;
+      return currentMonth < String(m.removed_at).slice(0, 7);
+    }).map(function (m) {
       var t = monthTotals(m.data, currentMonth);
       return { id: m.agent_id, name: m.agent_name || "Agent",
                submitted: t.submitted, issued: t.issued, n: t.n,
-               me: m.agent_id === user.id };
+               me: m.agent_id === user.id, left: !!m.removed_at };
     });
 
     var key = sortBy;
@@ -377,7 +392,10 @@
       var badge = (producing && i < 3) ? '<span class="medal">' + medals[i] + "</span>" : (i + 1);
       return '<tr class="' + (r.me ? "me" : "") + '">' +
         '<td class="rank' + (i === 0 && producing ? " top" : "") + '">' + badge + "</td>" +
-        '<td class="who">' + esc(r.name) + (r.me ? " (you)" : "") + "</td>" +
+        '<td class="who">' + esc(r.name) + (r.me ? " (you)" : "") +
+          // Says why a name here isn't on the current board, without making a
+          // past month look wrong.
+          (r.left ? ' <span class="left-tag" title="No longer with the agency">left</span>' : "") + "</td>" +
         '<td class="num">' + money(r.submitted) + "</td>" +
         '<td class="num">' + money(r.issued) + "</td>" +
         '<td class="num">' + r.n + "</td></tr>";
