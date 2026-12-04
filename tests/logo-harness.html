@@ -1,0 +1,54 @@
+<!DOCTYPE html><meta charset="utf-8"><title>logo harness</title>
+<style>body{font:14px system-ui;padding:20px}#out{white-space:pre-wrap}
+.logo-preview{display:inline-flex;align-items:center;padding:4px 6px;border:1px solid #ccc;border-radius:6px;
+background-image:linear-gradient(45deg,#ddd 25%,transparent 25%,transparent 75%,#ddd 75%),linear-gradient(45deg,#ddd 25%,transparent 25%,transparent 75%,#ddd 75%);
+background-size:10px 10px;background-position:0 0,5px 5px}
+.logo-preview img{height:30px;width:auto;display:block}</style>
+<h1><span data-brand-name>Owner hub</span></h1>
+<p><span class="logo-preview" id="w" hidden><img id="p" alt=""></span></p>
+<div id="out">running…</div>
+<script src="/hub-branding.js"></script>
+<script src="/logo-prep.js"></script>
+<script>
+var log=[];function say(s){log.push(s);document.getElementById('out').textContent=log.join('\n');}
+/* Build real File objects in the page so prepare() sees exactly what a file
+   input gives it -- no mocks of Image, canvas or File. */
+function makeFile(w,h,type,name){
+  var c=document.createElement('canvas');c.width=w;c.height=h;var x=c.getContext('2d');
+  x.fillStyle='rgba(20,120,220,1)';x.fillRect(0,0,w,h);
+  x.fillStyle='#fff';x.font=(Math.max(8,h/3))+'px sans-serif';x.fillText('ACME',4,h/2);
+  return new Promise(function(r){c.toBlob(function(b){r(new File([b],name,{type:type}));},type);});
+}
+function svgFile(){
+  var svg='<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50"><rect width="200" height="50" fill="green"/><script>window.PWNED=1<\/script></svg>';
+  return Promise.resolve(new File([svg],'x.svg',{type:'image/svg+xml'}));
+}
+(async function(){
+  try{
+    // 1. a wide banner: must come back capped at 360x60 and stay in proportion
+    var f=await makeFile(1200,400,'image/png','wide.png');
+    var o=await LogoPrep.prepare(f);
+    say('wide 1200x400 -> '+o.w+'x'+o.h+' '+o.bytes+'B  (expect w<=360 h<=60, ratio ~3:1)');
+    // 2. a small one: must NOT be enlarged
+    var s=await LogoPrep.prepare(await makeFile(20,20,'image/png','tiny.png'));
+    say('tiny 20x20 -> '+s.w+'x'+s.h+'  (expect 20x20, no upscale)');
+    // 3. jpeg in, png out, transparency preserved on the png path
+    var j=await LogoPrep.prepare(await makeFile(300,100,'image/jpeg','a.jpg'));
+    say('jpeg 300x100 -> '+j.w+'x'+j.h+' prefix '+j.dataUrl.slice(0,22));
+    // 4. an SVG carrying a <script>: rasterising must leave it inert
+    var v=await LogoPrep.prepare(await svgFile());
+    say('svg 200x50 -> '+v.w+'x'+v.h+' prefix '+v.dataUrl.slice(0,22)+'  script ran? '+(!!window.PWNED));
+    // 5. a non-image is refused before any decode
+    say('refuses a pdf: '+JSON.stringify(LogoPrep.check(new File(['x'],'a.pdf',{type:'application/pdf'}))));
+    // 6. the preview, then the real header renderer, then taking it away
+    document.getElementById('w').hidden=false;document.getElementById('p').src=o.dataUrl;
+    HubBranding.apply({name:'ACME Agency',logoUrl:o.dataUrl});
+    say('applied to header; img present: '+!!document.getElementById('hubBrandLogo'));
+    setTimeout(function(){
+      var img=document.getElementById('hubBrandLogo');
+      say('rendered height: '+(img?img.getBoundingClientRect().height:'none')+'px (expect 30)');
+      say('DONE');
+    },300);
+  }catch(e){say('THREW: '+(e&&e.message));}
+})();
+</script>
