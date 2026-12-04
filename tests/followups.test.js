@@ -1,8 +1,12 @@
 /* The automatic follow-up RULES on the Requirements page.
    Run:  node tests/followups.test.js
 
-   Lifts the real functions out of dashboard.js so the test exercises the
-   shipped source rather than a copy of it. */
+   The rules live in followup-rules.js, which the Requirements page and the
+   calendar feed both call, so the date and filtering logic is tested there
+   directly. What is still lifted out of dashboard.js is the page's own half:
+   where rules come from (prefs), where deals come from (the document), and
+   what it chooses to show you. Either way the test exercises the shipped
+   source rather than a copy of it. */
 const fs = require('fs'), path = require('path');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'dashboard.js'), 'utf8');
 
@@ -15,11 +19,6 @@ function lift(name) {
     else if (SRC[j] === '}' && --depth === 0) return SRC.slice(at, j + 1);
   }
   throw new Error('unbalanced: ' + name);
-}
-function liftVar(decl) {
-  const m = SRC.match(new RegExp('var ' + decl + ' = [\\s\\S]*?\\n  \\];'));
-  if (!m) throw new Error('not found: ' + decl);
-  return m[0];
 }
 
 let stored = {};
@@ -35,22 +34,19 @@ global.window = { HubPrefs: prefsShim };
 global.HubPrefs = prefsShim;
 setTypes(null);
 
-// --- the pieces under test, taken from source ---
+// --- the shared rules, as both the page and the feed get them ---
+const FR = require('../followup-rules.js');
+global.FollowupRules = FR;
+global.window.FollowupRules = FR;
+const { BUILTIN, cloneBuiltin, autoId, effectiveDate,
+        addDays, addMonths, addYears, applyRule, ruleReach, ruleWhen } = FR;
+
+// --- the page's own half, taken from source ---
 eval(SRC.match(/var RULES_PREF = "[^"]+";/)[0]);
-eval(liftVar('BUILTIN'));
-eval(lift('cloneBuiltin'));
 eval(lift('rules'));
 eval(lift('saveRules'));
-eval(lift('addMonths'));
-eval(lift('applyRule'));
-eval(lift('ruleReach'));
-eval(lift('ruleWhen'));
 eval(lift('autoEvents'));
 eval(lift('hiddenUntilItsMonth'));
-eval(lift('autoId'));
-eval(lift('addDays'));
-eval(lift('addYears'));
-eval(lift('effectiveDate'));
 
 // the two helpers autoEvents leans on that live elsewhere in the file
 function dayVal(ds) {

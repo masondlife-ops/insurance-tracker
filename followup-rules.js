@@ -1,0 +1,167 @@
+/* ============================================================================
+   followup-rules.js -- the automatic follow-up rules, on their own.
+
+   These rules used to live inside dashboard.js, which is fine while the only
+   thing that reads them is the Requirements page. The calendar feed has to
+   produce the same follow-ups from the same deals on a server, so the logic
+   moved here and both sides call it. A second copy would drift -- that is
+   exactly what went wrong with the branded duplicate of the hub -- so there
+   is deliberately only one.
+
+   No DOM, no prefs, no network: give it deals and rules, it gives back
+   follow-ups. The caller is what differs. The page reads deals from the
+   document and rules from HubPrefs; the feed reads both out of the database.
+
+   Loads three ways on purpose, because three places need it:
+     browser   <script src="followup-rules.js">   -> window.FollowupRules
+     Node      require("./followup-rules.js")     -> module.exports  (tests)
+     Deno      await import("./followup-rules.js")-> globalThis.FollowupRules
+   The file has no import/export of its own, which is what lets a plain script
+   also be a valid ES module.
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  /* The built-in ids are "packet" and "review" and must stay that way: an item
+     already ticked or edited was saved under auto:packet:<deal>, and changing
+     the id would orphan that record and bring the follow-up back from the
+     dead. */
+  var BUILTIN = [
+    { id: "packet", name: "Policy packet", after: 14, unit: "days",  only: "",    on: true, builtin: true },
+    // Indexed only -- a plain UL does not get one.
+    { id: "review", name: "Yearly review", after: 1,  unit: "years", only: "IUL", on: true, builtin: true }
+  ];
+
+  function cloneBuiltin() {
+    return BUILTIN.map(function (r) {
+      var c = {}; Object.keys(r).forEach(function (k) { c[k] = r[k]; }); return c;
+    });
+  }
+
+  /* Absent means "never touched": the two built-ins apply. An empty ARRAY is a
+     deliberate choice -- someone deleted them all -- and is respected. */
+  function normalize(stored) {
+    if (!Array.isArray(stored)) return cloneBuiltin();
+    return stored.filter(function (r) { return r && r.id && r.name; });
+  }
+
+  function autoId(kind, dealId) { return "auto:" + kind + ":" + dealId; }
+
+  function effectiveDate(d) { return d.issuedDate || d.date || ""; }
+
+  /* Midday, deliberately: dates here are calendar days, and parsing them at
+     midnight UTC lands on the previous day for anyone west of Greenwich. */
+  function dayVal(ds) {
+    var t = new Date(String(ds) + "T12:00:00");
+    return isNaN(t.getTime()) ? null : t;
+  }
+  function iso(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") +
+           "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function addDays(ds, n) {
+    var d = dayVal(ds);
+    if (!d) return null;
+    d.setDate(d.getDate() + n);
+    return iso(d);
+  }
+  function addYears(ds, n) {
+    var d = dayVal(ds);
+    if (!d) return null;
+    d.setFullYear(d.getFullYear() + n);
+    return iso(d);
+  }
+  function addMonths(ds, n) {
+    var d = dayVal(ds);
+    if (!d) return null;
+    var day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + n);
+    /* Clamp rather than roll over: 31 Jan plus one month is the end of
+       February, not the 3rd of March. */
+    var last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, last));
+    return iso(d);
+  }
+
+  function applyRule(r, eff) {
+    var n = Math.round(Number(r.after) || 0);
+    if (!n) return null;
+    if (r.unit === "years") return addYears(eff, n);
+    if (r.unit === "months") return addMonths(eff, n);
+    return addDays(eff, n);
+  }
+
+  /* Roughly how far out a rule schedules, in days. Only used to decide whether
+     an item should stay out of sight until its month comes round. */
+  function ruleReach(r) {
+    var n = Math.round(Number(r.after) || 0);
+    if (r.unit === "years") return n * 365;
+    if (r.unit === "months") return n * 30;
+    return n;
+  }
+  function ruleWhen(r) {
+    var n = Math.round(Number(r.after) || 0);
+    var u = r.unit === "years" ? "year" : r.unit === "months" ? "month" : "day";
+    return n + " " + u + (n === 1 ? "" : "s") + " after the policy takes effect";
+  }
+
+  /* The whole point of the file.
+
+       deals   the deal list as stored
+       rules   what was in prefs, or null/undefined for "never touched"
+       typeOf  how to work out a policy's type, for rules limited to one.
+               Optional: without it a deal's own saved type is used and
+               nothing is inferred from the product name.
+
+     Declined and Cancelled deals are skipped -- there is nothing to follow up
+     on -- and so is any deal with no effective date, since every rule counts
+     from one. */
+  function events(opts) {
+    opts = opts || {};
+    var typeOf = typeof opts.typeOf === "function"
+      ? opts.typeOf
+      : function (d) { return d && d.type ? d.type : null; };
+
+    var live = normalize(opts.rules).filter(function (r) { return r.on !== false; });
+    if (!live.length) return [];
+
+    var out = [];
+    (opts.deals || []).forEach(function (d) {
+      if (d.status === "Declined" || d.status === "Cancelled") return;
+      var eff = effectiveDate(d);
+      if (!eff) return;
+      var what = [d.carrier, d.policy].filter(Boolean).join(" · ");
+      var type = typeOf(d);
+
+      live.forEach(function (r) {
+        if (r.only && type !== r.only) return;
+        var when = applyRule(r, eff);
+        if (!when) return;
+        out.push({ id: autoId(r.id, d.id), date: when, type: r.name,
+                   client: d.client || "", note: what, done: false,
+                   auto: true, far: ruleReach(r) >= 180 });
+      });
+    });
+    return out;
+  }
+
+  var api = {
+    BUILTIN: BUILTIN,
+    cloneBuiltin: cloneBuiltin,
+    normalize: normalize,
+    autoId: autoId,
+    effectiveDate: effectiveDate,
+    addDays: addDays,
+    addMonths: addMonths,
+    addYears: addYears,
+    applyRule: applyRule,
+    ruleReach: ruleReach,
+    ruleWhen: ruleWhen,
+    events: events
+  };
+
+  if (typeof globalThis !== "undefined") globalThis.FollowupRules = api;
+  if (typeof module === "object" && module && module.exports) module.exports = api;
+})();

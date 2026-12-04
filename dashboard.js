@@ -36,116 +36,41 @@
      edits the document and a corrected effective date moves the follow-up with
      it. Acting on one is what makes it real: ticking it Done, editing it or
      deleting it writes a record under the same id, and that record then wins.
-     Without the id the two would drift into duplicates. */
-  function autoId(kind, dealId) { return "auto:" + kind + ":" + dealId; }
+     Without the id the two would drift into duplicates.
 
-  function addDays(ds, n) {
-    var d = dayVal(ds);
-    if (!d) return null;
-    d.setDate(d.getDate() + n);
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") +
-           "-" + String(d.getDate()).padStart(2, "0");
-  }
-  function addYears(ds, n) {
-    var d = dayVal(ds);
-    if (!d) return null;
-    d.setFullYear(d.getFullYear() + n);
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") +
-           "-" + String(d.getDate()).padStart(2, "0");
-  }
-  function effectiveDate(d) { return d.issuedDate || d.date || ""; }
+     The rules themselves now live in followup-rules.js, because the calendar
+     feed has to produce the same follow-ups from the same deals on a server.
+     What stays here is the page's half of it: where the rules come from
+     (prefs) and where the deals come from (the document). */
+  var FR = window.FollowupRules;
 
-  /* ---------- the rules behind the automatic follow-ups ----------
+  function autoId(kind, dealId) { return FR.autoId(kind, dealId); }
+  function effectiveDate(d) { return FR.effectiveDate(d); }
+  function addDays(ds, n) { return FR.addDays(ds, n); }
+  function addYears(ds, n) { return FR.addYears(ds, n); }
+  function addMonths(ds, n) { return FR.addMonths(ds, n); }
+  function applyRule(r, eff) { return FR.applyRule(r, eff); }
+  function ruleReach(r) { return FR.ruleReach(r); }
+  function ruleWhen(r) { return FR.ruleWhen(r); }
+  function cloneBuiltin() { return FR.cloneBuiltin(); }
 
-     Kept as a list rather than as code, so the two that ship can be switched
-     off or deleted and you can write your own. Stored in prefs, which means
-     the calendar reads the same on the phone as on the laptop.
-
-     The built-in ids are "packet" and "review" and must stay that way: an item
-     already ticked or edited was saved under auto:packet:<deal>, and changing
-     the id would orphan that record and bring the follow-up back from the
-     dead. */
   var RULES_PREF = "autoRules";
-  var BUILTIN = [
-    { id: "packet", name: "Policy packet", after: 14, unit: "days",  only: "",    on: true, builtin: true },
-    // Indexed only -- a plain UL does not get one.
-    { id: "review", name: "Yearly review", after: 1,  unit: "years", only: "IUL", on: true, builtin: true }
-  ];
-
-  function cloneBuiltin() {
-    return BUILTIN.map(function (r) {
-      var c = {}; Object.keys(r).forEach(function (k) { c[k] = r[k]; }); return c;
-    });
-  }
 
   /* Absent means "never touched": the two built-ins apply. An empty ARRAY is a
      deliberate choice -- someone deleted them all -- and is respected. */
   function rules() {
-    var v = window.HubPrefs ? HubPrefs.get(RULES_PREF, null) : null;
-    if (!Array.isArray(v)) return cloneBuiltin();
-    return v.filter(function (r) { return r && r.id && r.name; });
+    return FR.normalize(window.HubPrefs ? HubPrefs.get(RULES_PREF, null) : null);
   }
   function saveRules(list) {
     if (window.HubPrefs) HubPrefs.set(RULES_PREF, list);
   }
 
-  function addMonths(ds, n) {
-    var d = dayVal(ds);
-    if (!d) return null;
-    var day = d.getDate();
-    d.setDate(1);
-    d.setMonth(d.getMonth() + n);
-    /* Clamp rather than roll over: 31 Jan plus one month is the end of
-       February, not the 3rd of March. */
-    var last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    d.setDate(Math.min(day, last));
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") +
-           "-" + String(d.getDate()).padStart(2, "0");
-  }
-
-  function applyRule(r, eff) {
-    var n = Math.round(Number(r.after) || 0);
-    if (!n) return null;
-    if (r.unit === "years") return addYears(eff, n);
-    if (r.unit === "months") return addMonths(eff, n);
-    return addDays(eff, n);
-  }
-
-  /* Roughly how far out a rule schedules, in days. Only used to decide whether
-     an item should stay out of sight until its month comes round. */
-  function ruleReach(r) {
-    var n = Math.round(Number(r.after) || 0);
-    if (r.unit === "years") return n * 365;
-    if (r.unit === "months") return n * 30;
-    return n;
-  }
-  function ruleWhen(r) {
-    var n = Math.round(Number(r.after) || 0);
-    var u = r.unit === "years" ? "year" : r.unit === "months" ? "month" : "day";
-    return n + " " + u + (n === 1 ? "" : "s") + " after the policy takes effect";
-  }
-
   function autoEvents() {
-    var live = rules().filter(function (r) { return r.on !== false; });
-    if (!live.length) return [];
-    var out = [];
-    (state().deals || []).forEach(function (d) {
-      if (d.status === "Declined" || d.status === "Cancelled") return;
-      var eff = effectiveDate(d);
-      if (!eff) return;
-      var what = [d.carrier, d.policy].filter(Boolean).join(" \u00b7 ");
-      var type = window.PolicyType ? PolicyType.forDeal(d) : null;
-
-      live.forEach(function (r) {
-        if (r.only && type !== r.only) return;
-        var when = applyRule(r, eff);
-        if (!when) return;
-        out.push({ id: autoId(r.id, d.id), date: when, type: r.name,
-                   client: d.client || "", note: what, done: false,
-                   auto: true, far: ruleReach(r) >= 180 });
-      });
+    return FR.events({
+      deals: state().deals || [],
+      rules: window.HubPrefs ? HubPrefs.get(RULES_PREF, null) : null,
+      typeOf: function (d) { return window.PolicyType ? PolicyType.forDeal(d) : null; }
     });
-    return out;
   }
 
   /* Everything the page works from: what was saved, plus the automatic items
