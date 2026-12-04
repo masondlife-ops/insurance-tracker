@@ -26,6 +26,19 @@
   var cloudOk = false;   // flips true once a cloud read/write succeeds
   var listeners = [];
 
+  /* Nothing is written to the account until the cloud copy has been read and
+     merged. Before that this device's prefs are only a guess at the truth, and
+     writing them would delete whatever the account has that this browser has
+     never seen. That is not hypothetical: it is how a calendar link created on
+     a phone was lost minutes later by opening the hub on a laptop. */
+  var ready = false;
+
+  /* The keys this session has actually set or cleared. Only these are applied
+     on a write; everything else comes from the account as it stands at that
+     moment. So a key another device added after this page loaded survives,
+     and a key deleted here still goes -- which a blind merge could not do. */
+  var touched = {};
+
   function clone(o) { try { return JSON.parse(JSON.stringify(o)); } catch (e) { return {}; } }
 
   function readLocal() {
@@ -70,15 +83,46 @@
     timer = setTimeout(pushCloud, SAVE_DELAY);
   }
 
+  /* Read, apply only what this session changed, write. The extra read costs a
+     round trip on a save that is already debounced by 800ms, and it is what
+     makes two devices safe to use at once. */
   function pushCloud() {
-    if (!sb || !userId) return;
-    sb.from(TABLE)
-      .upsert({ user_id: userId, data: prefs, updated_at: new Date().toISOString() },
-              { onConflict: "user_id" })
+    if (!sb || !userId || !ready) return;
+    var mine = Object.keys(touched);
+    if (!mine.length) return;                 // nothing of ours to write
+
+    return sb.from(TABLE).select("data").eq("user_id", userId).maybeSingle()
       .then(function (res) {
         if (res && res.error) { cloudOk = false; return; }
-        cloudOk = true;
-      });
+
+        var remote = (res && res.data && res.data.data) || null;
+        var out = (remote && typeof remote === "object") ? clone(remote) : {};
+        mine.forEach(function (k) {
+          if (k in prefs) out[k] = prefs[k];
+          else delete out[k];                 // a deletion here is still a deletion
+        });
+
+        /* Anything this device has never touched but the account does not have
+           either is still ours to contribute -- a first sync from a browser
+           that has been offline. */
+        Object.keys(prefs).forEach(function (k) { if (!(k in out)) out[k] = prefs[k]; });
+
+        var changed = JSON.stringify(out) !== JSON.stringify(prefs);
+        prefs = clone(out);
+        writeLocal();
+        mirrorTheme();
+
+        return sb.from(TABLE)
+          .upsert({ user_id: userId, data: out, updated_at: new Date().toISOString() },
+                  { onConflict: "user_id" })
+          .then(function (r2) {
+            if (r2 && r2.error) { cloudOk = false; return; }
+            cloudOk = true;
+            touched = {};                     // ours are on the account now
+            if (changed) notify(null);        // another device had something to say
+          });
+      })
+      .catch(function () { cloudOk = false; });
   }
 
   var API = {
@@ -98,7 +142,10 @@
       return sb.from(TABLE).select("data").eq("user_id", userId).maybeSingle()
         .then(function (res) {
           if (res && res.error) {
-            // Most likely the table doesn't exist yet -- stay local, stay quiet.
+            /* Most likely the table doesn't exist yet -- stay local, stay
+               quiet. ready stays false on purpose: a read that failed tells us
+               nothing about what the account holds, so writing over it would
+               be a guess. The next page load tries again. */
             cloudOk = false;
             return prefs;
           }
@@ -114,6 +161,10 @@
           }
           writeLocal();
           mirrorTheme();
+          /* Only now is this device's copy a true picture of the account, so
+             only now may it write. Anything set during the wait is still in
+             `touched` and goes out with this push. */
+          ready = true;
           notify(null);
           pushCloud();
           return prefs;
@@ -129,6 +180,7 @@
     set: function (key, value) {
       if (value === undefined) delete prefs[key];
       else prefs[key] = value;
+      touched[key] = true;
       scheduleSave();
       notify(key);
       return API;
@@ -148,4 +200,4 @@
   };
 
   global.HubPrefs = API.boot();
-})(window);
+})(typeof globalThis !== "undefined" ? globalThis : window);
