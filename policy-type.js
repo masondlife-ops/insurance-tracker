@@ -15,6 +15,14 @@
 (function (global) {
   "use strict";
 
+  /* globalThis rather than window, so the calendar feed can work out a policy
+     type on the server and get the same answer the page gives. In a browser
+     globalThis IS window, so nothing about the page changes.
+
+     The one thing missing on the server is CompCalc, which the UL rule below
+     consults. That costs nothing: every product it would have caught is
+     caught by the pattern on the line after it. */
+
   var TYPES = ["Whole Life", "Term", "IUL", "UL", "Accidental"];
 
   /* Carrier-level: everything this carrier writes is one type. */
@@ -92,4 +100,4 @@
   }
 
   global.PolicyType = { TYPES: TYPES, of: of, forDeal: forDeal };
-})(window);
+})(typeof globalThis !== "undefined" ? globalThis : window);

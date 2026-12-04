@@ -167,5 +167,52 @@ global.HubPrefs = null;
 setTypes(null);
 t('falls back to the built-ins rather than throwing', rules().length, 2);
 
+console.log('13. what the calendar feed carries');
+/* The feed and the page have to agree on which follow-up wins, or one you
+   already dealt with would come back as a calendar entry. */
+const savedSet = [
+  { id: 'auto:packet:d1', date: '2026-11-15', type: 'Policy packet', done: true },
+  { id: 'mine', date: '2026-12-10', type: 'Ring back' },
+  { id: 'dropped', date: '2026-12-11', type: 'Gone', dismissed: true }
+];
+const dealSet = [
+  { id: 'd1', client: 'C1', status: 'Issued', issuedDate: '2026-11-01', type: 'Whole Life' },
+  { id: 'd2', client: 'C2', status: 'Issued', issuedDate: '2026-11-01', type: 'IUL' }
+];
+let ci = FR.calendarItems({ deals: dealSet, saved: savedSet, typeOf: d => d.type || null });
+t('a saved record beats its automatic twin', ci.filter(e => e.id === 'auto:packet:d1').length, 1);
+t('and it is the saved one, so Done sticks', ci.find(e => e.id === 'auto:packet:d1').done, true);
+t('a dismissed one drops out', ci.some(e => e.id === 'dropped'), false);
+t('one you typed yourself is carried', ci.some(e => e.id === 'mine'), true);
+t('an untouched automatic one is carried', ci.some(e => e.id === 'auto:packet:d2'), true);
+t('a review a year out is NOT hidden here, unlike on the page',
+  ci.some(e => e.id === 'auto:review:d2'), true);
+
+console.log('14. the back catalogue is left out of the calendar');
+/* A book going back to February schedules a packet check-in for every deal in
+   it. Without a cutoff, subscribing would bury ten months of the calendar in
+   reminders that were dealt with at the time. */
+const longBook = [
+  { id: 'feb', client: 'Feb',  status: 'Issued', issuedDate: '2026-02-10' },
+  { id: 'nov', client: 'Nov',  status: 'Issued', issuedDate: '2026-11-20' },
+  { id: 'dec', client: 'Dec',  status: 'Issued', issuedDate: '2026-12-03' }
+];
+const oldByHand = [{ id: 'march', date: '2026-03-01', type: 'Call' }];
+t('without a cutoff, every one of them is carried',
+  FR.calendarItems({ deals: longBook, saved: oldByHand }).length, 4);
+let win = FR.calendarItems({ deals: longBook, saved: oldByHand, from: '2026-11-04' });
+t('with one, February is gone', win.some(e => e.id === 'auto:packet:feb'), false);
+t('and so is a stale one you typed yourself', win.some(e => e.id === 'march'), false);
+t('November is kept', win.some(e => e.id === 'auto:packet:nov'), true);
+t('and so is what is still ahead', win.some(e => e.id === 'auto:packet:dec'), true);
+t('a follow-up with no date is never carried',
+  FR.calendarItems({ deals: [], saved: [{ id: 'x', type: 'No date' }], from: '2026-11-04' }).length, 0);
+
+console.log('15. working out the cutoff');
+t('30 days back', FR.daysBefore(30, '2026-12-04'), '2026-11-04');
+t('across a year boundary', FR.daysBefore(30, '2026-01-15'), '2025-12-16');
+t('and a leap day', FR.daysBefore(1, '2028-03-01'), '2028-02-29');
+t('zero is today itself', FR.daysBefore(0, '2026-12-04'), '2026-12-04');
+
 console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
 process.exit(fail ? 1 : 0);

@@ -90,23 +90,15 @@
   }
 
   function events() {
-    var saved = stored();
-    var byId = {};
-    saved.forEach(function (e) { byId[e.id] = 1; });
-    return saved.filter(function (e) { return !e.dismissed; })
-      .concat(autoEvents().filter(function (e) {
-        return !byId[e.id] && !hiddenUntilItsMonth(e);
-      }));
+    return FR.merge(stored(), autoEvents().filter(function (e) {
+      return !hiddenUntilItsMonth(e);
+    }));
   }
 
   /* The anniversaries card still wants them all, so it can show a review as
      already scheduled rather than offering a second one. */
   function eventsIncludingFuture() {
-    var saved = stored();
-    var byId = {};
-    saved.forEach(function (e) { byId[e.id] = 1; });
-    return saved.filter(function (e) { return !e.dismissed; })
-      .concat(autoEvents().filter(function (e) { return !byId[e.id]; }));
+    return FR.merge(stored(), autoEvents());
   }
 
   function esc(s) {

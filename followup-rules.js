@@ -147,6 +147,53 @@
     return out;
   }
 
+  /* A saved record always beats its automatic twin: that is how ticking one
+     Done, editing it or deleting it sticks. Both the page and the feed have to
+     agree on this, or a follow-up you already dealt with would come back in
+     the calendar. Dismissed ones drop out entirely. */
+  function merge(saved, auto) {
+    var byId = {};
+    (saved || []).forEach(function (e) { if (e && e.id) byId[e.id] = 1; });
+    return (saved || []).filter(function (e) { return e && !e.dismissed; })
+      .concat((auto || []).filter(function (e) { return !byId[e.id]; }));
+  }
+
+  /* Everything the calendar should carry.
+
+     The page narrows this differently -- a review a year out stays out of
+     sight until its month comes round -- but a calendar is exactly where you
+     do want to see one, so nothing is hidden for being far off.
+
+     What IS dropped is the back catalogue. Every deal ever written schedules a
+     packet check-in fourteen days on, so a book going back to February carries
+     the best part of a hundred of them, nearly all long gone. Subscribing
+     would bury ten months of the calendar in reminders that were dealt with
+     at the time. `from` is the cutoff: a date, before which follow-ups are
+     left out. Anything still ahead is kept however far out it is.
+
+     Items typed by hand are cut off at the same date. One you wrote in March
+     and never ticked off is as stale as an automatic one. */
+  function calendarItems(opts) {
+    opts = opts || {};
+    var out = merge(opts.saved, events(opts));
+    var from = opts.from ? String(opts.from).slice(0, 10) : "";
+    if (!from) return out;
+    return out.filter(function (e) {
+      var d = String(e.date || "").slice(0, 10);
+      return d && d >= from;
+    });
+  }
+
+  /* n days before the given day (today if none), as YYYY-MM-DD. What the feed
+     works its cutoff out with, so it is tested here rather than invented
+     again on the server. */
+  function daysBefore(n, from) {
+    var base = from ? dayVal(from) : new Date();
+    if (!base) return null;
+    base.setDate(base.getDate() - Math.round(Number(n) || 0));
+    return iso(base);
+  }
+
   var api = {
     BUILTIN: BUILTIN,
     cloneBuiltin: cloneBuiltin,
@@ -159,7 +206,10 @@
     applyRule: applyRule,
     ruleReach: ruleReach,
     ruleWhen: ruleWhen,
-    events: events
+    events: events,
+    merge: merge,
+    calendarItems: calendarItems,
+    daysBefore: daysBefore
   };
 
   if (typeof globalThis !== "undefined") globalThis.FollowupRules = api;
