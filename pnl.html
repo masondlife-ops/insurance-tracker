@@ -96,6 +96,11 @@
   header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
   header h1 { font-size: 20px; font-weight: 600; }
   header .sub { color: var(--text-muted); font-size: 14px; }
+  .contract-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  .contract-pick label { color: var(--text-muted); }
+  .contract-pick select { width: auto; font-size: 14px; padding: 2px 8px; }
+  .contract-nudge { color: var(--text-secondary); font-style: italic; }
+  .contract-nudge[hidden] { display: none; }
   .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .month-nav { display: flex; align-items: center; gap: 2px; padding: 2px;
                border: 1px solid var(--border); background: var(--surface-1); border-radius: 9px; }
@@ -206,7 +211,6 @@
   /* Once adopted by the Settings panel these rows are sections in their own right,
      so the in-card divider/spacing they carry here would look wrong. */
   .hs-sec .settings-row { margin-top: 0; padding-top: 0; border-top: none; margin-bottom: 10px; }
-  #pnlSettingsHolder[hidden] { display: none; }
 
   /* ---------- deal form: essentials vs. more details ---------- */
   .more-toggle {
@@ -546,7 +550,19 @@
   <header>
     <div>
       <h1 data-brand-name>PNL</h1>
-    <div class="sub"></div>
+      <div class="sub">
+        <!-- Contract level sits here, under the title, rather than inside the
+             settings panel. It is the number every commission on this page is
+             figured from, and a new agent who never finds it sees their deals
+             priced off nothing -- so it belongs where they cannot miss it. The
+             shared Settings panel still carries a copy for the other pages;
+             hub-contract.js keeps the two in step. -->
+        <div class="contract-pick">
+          <label for="contractLevel">Contract level</label>
+          <select id="contractLevel" aria-label="Your contract level"><option value="">Set level&hellip;</option></select>
+          <span class="contract-nudge" id="contractNudge">set this so new deals price themselves</span>
+        </div>
+      </div>
     </div>
     <div class="toolbar">
       <div class="month-nav">
@@ -673,17 +689,6 @@
         <tbody id="byLead"></tbody></table>
       </div>
       <div class="empty" id="leadEmpty" style="display:none">Nothing to compare yet.</div>
-    </div>
-  </div>
-
-  <!-- Contract level is an account setting, and this is the node the shared
-       Settings panel adopts. It stays hidden here; hub-contract.js moves it in.
-       (Agency membership used to sit beside it. That is on the Leaderboard
-       now, which is the page it belongs to.) -->
-  <div id="pnlSettingsHolder" hidden>
-    <div class="settings-row" id="contractRow">
-      <span>Your contract level:</span>
-      <select id="contractLevel" style="width:auto" aria-label="Your contract level"><option value="">Set level…</option></select>
     </div>
   </div>
 
@@ -1537,6 +1542,8 @@
     if (!sel) return;
     var saved = getSetting("contractLevel");
     sel.value = (saved == null ? "" : String(saved));
+    var nudge = $("contractNudge");
+    if (nudge) nudge.hidden = !!sel.value;
   }
 
   (function initContractLevel() {
@@ -1556,6 +1563,18 @@
       if (window.HubContract) HubContract.set(this.value);
       else setSetting("contractLevel", this.value);
     });
+
+    /* Show what is already stored. This used to be skipped, which did not
+       show while the control was hidden inside the settings panel: now that
+       it is on the page, a level the agent set last week would come up blank
+       and read as 'never set'. Prefs can also arrive late, once the cloud
+       row loads on a second device, so listen for that too. */
+    refreshContractLevel();
+    if (window.HubPrefs && HubPrefs.onChange) {
+      HubPrefs.onChange(function (key) {
+        if (key == null || key === "contractLevel") refreshContractLevel();
+      });
+    }
   })();
 
   /* ---------- deal form ---------- */
