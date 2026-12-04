@@ -3,3 +3,6 @@ _preview_*.html
 # Notes that must never be published: this repo is public and GitHub Pages
 # serves whatever is in it.
 private/
+
+# Supabase CLI scratch state, not part of the project
+supabase/.temp/
