@@ -68,15 +68,25 @@
        url      the request URL, token and all
        method   GET or HEAD; anything else is refused
        db       { findUserByToken(token), readState(userId) }, both promises
-       deps     { rules, types, ics } -- the shared modules, injected so the
-                tests can watch what they are handed
+       deps     { rules, types, ics } -- the shared modules. Optional: they
+                default to the globals the files set when they load, which is
+                how the Deno function gets them. The tests pass them in so
+                they can watch what they are handed.
+
+                Defaulted rather than required on purpose. They were required
+                once, the function did not pass them, and every unit test
+                still passed because every test passed them -- the only thing
+                that found it was pulling the feed for real.
        now      override today, for the tests
 
      Returns { status, headers, body }. */
   function handle(opts) {
     opts = opts || {};
     var deps = opts.deps || {};
-    var FR = deps.rules, ICS = deps.ics, PT = deps.types;
+    var G = typeof globalThis !== "undefined" ? globalThis : {};
+    var FR = deps.rules || G.FollowupRules;
+    var ICS = deps.ics || G.HubIcs;
+    var PT = deps.types || G.PolicyType;
 
     var method = String(opts.method || "GET").toUpperCase();
     if (method !== "GET" && method !== "HEAD") {
@@ -89,6 +99,14 @@
 
     var token = tokenFrom(opts.url);
     if (token.length < MIN_TOKEN) return Promise.resolve(notFound());
+
+    /* Checked here rather than left to blow up mid-request: without these
+       there is nothing to build a calendar out of, and a 503 that says so in
+       the log beats a stack trace. */
+    if (!FR || !ICS) {
+      console.error("calendar feed: the shared modules did not load");
+      return Promise.resolve(unavailable());
+    }
 
     return Promise.resolve(opts.db.findUserByToken(token)).then(function (found) {
       /* found is { userId, prefs } or null. Two matches would mean two agents

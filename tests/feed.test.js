@@ -168,6 +168,27 @@ const run = (url, extra) => Feed.handle(Object.assign({ url, method: 'GET', deps
   t('no query string', Feed.tokenFrom('https://x/c'), '');
   t('broken encoding does not throw', Feed.tokenFrom('https://x/c?t=%zz'), '');
 
+  console.log('12. called the way the function calls it, with no modules passed in');
+  /* This is the one the unit tests could not catch on their own. Every test
+     above hands handle() its modules; the Deno function did not, and relied on
+     the globals the files set when they load. It went out broken and the only
+     thing that found it was pulling the feed for real. */
+  let bare = await Feed.handle({
+    url: 'https://x/calendar?t=' + GOOD,
+    method: 'GET',
+    db: makeDb({ state: { deals: [{ id: 'd1', client: 'Jane', status: 'Issued', issuedDate: '2026-11-25' }] } })
+  });
+  t('it falls back to the loaded modules', bare.status, 200);
+  t('and builds a real calendar', bare.body.includes('BEGIN:VEVENT'), true);
+  t('with the follow-up in it', bare.body.includes('Jane'), true);
+
+  /* And if they genuinely are not there, say so rather than crashing. */
+  const savedFR = globalThis.FollowupRules, savedICS = globalThis.HubIcs;
+  delete globalThis.FollowupRules; delete globalThis.HubIcs;
+  let broken = await Feed.handle({ url: 'https://x/calendar?t=' + GOOD, method: 'GET', db: makeDb() });
+  t('missing modules give a 503, not a stack trace', broken.status, 503);
+  globalThis.FollowupRules = savedFR; globalThis.HubIcs = savedICS;
+
   console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
   process.exit(fail ? 1 : 0);
 })();
