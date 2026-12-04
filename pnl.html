@@ -557,12 +557,6 @@
       <div class="sub"></div>
     </div>
     <div class="toolbar">
-      <div class="month-nav">
-        <button class="btn icon" id="prevMonth" title="Previous month">&#9664;</button>
-        <span class="label" id="monthLabel"></span>
-        <button class="btn icon" id="nextMonth" title="Next month">&#9654;</button>
-      </div>
-
       <!-- Contract level rides with the month nav rather than under the page
            title. hub-shell.js sends the first header child to the top bar's
            title block and everything after it to the actions side, so this has
@@ -572,6 +566,12 @@
       <div class="contract-bar" id="contractBar" title="Your contract level. New deals are priced from it.">
         <label for="contractLevel">Contract</label>
         <select id="contractLevel" aria-label="Your contract level"><option value="">Set level&hellip;</option></select>
+      </div>
+
+      <div class="month-nav">
+        <button class="btn icon" id="prevMonth" title="Previous month">&#9664;</button>
+        <span class="label" id="monthLabel"></span>
+        <button class="btn icon" id="nextMonth" title="Next month">&#9654;</button>
       </div>
       <input type="file" id="importFile" accept=".csv,text/csv" style="display:none" aria-label="Choose a CSV file to import">
       <input type="file" id="restoreFile" accept=".json" style="display:none" aria-label="Choose a backup file to restore">
