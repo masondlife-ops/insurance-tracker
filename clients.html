@@ -189,7 +189,25 @@
   .sheet-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
   .sheet-x { margin-left: auto; background: none; border: none; color: var(--text-muted);
              font-size: 22px; line-height: 1; cursor: pointer; padding: 0 4px; }
-  .form-grid { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  /* Two real columns, not a wrap. The sheet used to be one flex-wrap of 33
+     fields at `flex: 1 1 180px`, with a few at 100%, so rows came out 2-up,
+     2-up, full, 2-up -- nothing lined up and every field was a different
+     width. A grid gives one column edge down the whole form, and `.grow`
+     spans both instead of claiming a row by accident. */
+  .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+               gap: 10px 12px; align-items: end; }
+  .form-grid > .field { min-width: 0; }
+  /* The old .wide / .narrow split is what made neighbouring boxes different
+     sizes. In a column they all fill it. */
+  .form-grid .field input:not([type="checkbox"]),
+  .form-grid .field select,
+  .form-grid .field textarea { width: 100%; }
+  /* the commission row keeps its note beside the box, so let it share */
+  .form-grid .field .com-row input { width: auto; flex: 1 1 110px; }
+  .subhead { font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+             color: var(--text-muted); margin: 18px 0 9px; padding-bottom: 6px;
+             border-bottom: 1px solid var(--grid); }
+  .checkrow { display: flex; gap: 18px; align-items: center; min-height: 34px; }
   .deal-scrim { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 110; display: none; }
   .deal-scrim.show { display: block; }
   .deal-sheet { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100%); z-index: 111;
@@ -199,7 +217,6 @@
   .deal-sheet.show { transform: none; }
   .deal-sheet > .card { border: none; box-shadow: none; padding: 4px; }
   .deal-sheet .field .wide { width: 100%; }
-  .deal-sheet .field { flex: 1 1 180px; }
   .deal-actions { display: flex; gap: 8px; margin-top: 18px; }
   .book-search { margin: 4px 0 14px; }
   .book-search input { width: 100%; max-width: 420px; -webkit-appearance: none; appearance: none; }
@@ -232,9 +249,8 @@
     background: var(--page); border: 1px solid var(--baseline);
     border-radius: 7px; padding: 8px 9px; width: 100%; resize: vertical;
   }
-  .field.grow { flex: 1 1 100%; }
+  .field.grow { grid-column: 1 / -1; }
   .note-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
-  .sensitive-sec .form-grid .field { flex: 1 1 180px; }
   .com-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
   .com-note { font-size: 12px; color: var(--text-muted); }
   .com-note.warn { color: var(--danger); }
@@ -465,6 +481,7 @@
 
       <div class="ben-sec" id="policySection">
         <div class="card-head"><h2 style="font-size:13px" id="policySectionTitle">Policy</h2></div>
+      <h5 class="subhead">The policy</h5>
       <div class="form-grid">
         <div class="field"><label for="x-date">Date</label><input type="date" id="x-date" required></div>
         <div class="field"><label for="x-carrier">Carrier <span class="req">*</span></label><input type="text" id="x-carrier" class="wide" list="xCarrierList" placeholder="Carrier" autocomplete="off"></div>
@@ -477,23 +494,26 @@
           </select>
         </div>
         <div class="field"><label for="x-policynum">Policy number</label><input type="text" id="x-policynum" class="wide" placeholder="From the carrier" autocomplete="off"></div>
-        <div class="field grow"><label for="x-ap">AP ($) <span class="req">*</span></label>
+      </div>
+      <h5 class="subhead">Premium &amp; commission</h5>
+      <div class="form-grid">
+        <div class="field"><label for="x-ap">AP ($) <span class="req">*</span></label>
           <div class="com-row"><input type="number" id="x-ap" class="narrow" min="0" step="0.01" placeholder="0">
           <span class="com-note" id="xApNote"></span></div>
         </div>
-        <div class="field" id="xTargetField" hidden><label for="x-target">Target premium ($)</label><input type="number" id="x-target" class="narrow" min="0" step="0.01" placeholder="from illustration"></div>
-        <div class="field"><label for="x-face">Face ($)</label><input type="number" id="x-face" class="narrow" min="0" step="0.01" placeholder="0"></div>
         <div class="field"><label for="x-monthly">Monthly premium ($) <span class="req">*</span></label><input type="number" id="x-monthly" class="narrow" min="0" step="0.01" placeholder="0"></div>
+        <div class="field"><label for="x-face">Face ($)</label><input type="number" id="x-face" class="narrow" min="0" step="0.01" placeholder="0"></div>
+        <div class="field" id="xTargetField" hidden><label for="x-target">Target premium ($)</label><input type="number" id="x-target" class="narrow" min="0" step="0.01" placeholder="from illustration"></div>
         <div class="field"><label for="x-payas">Paid</label>
           <select id="x-payas">
             <option value="advance">Advanced (9 months)</option>
             <option value="earned">Paid as earned (monthly)</option>
           </select>
         </div>
-        <div class="field grow" id="xComField"><label for="x-com">Commission ($) <span class="req">*</span></label><div class="com-row"><input type="number" id="x-com" class="narrow" min="0" step="0.01" placeholder="auto"><span class="com-note" id="xComNote"></span></div></div>
+        <div class="field" id="xComField"><label for="x-com">Commission ($) <span class="req">*</span></label><div class="com-row"><input type="number" id="x-com" class="narrow" min="0" step="0.01" placeholder="auto"><span class="com-note" id="xComNote"></span></div></div>
         <!-- Paid as earned: no advance, so the figure that matters is what
              arrives each month for the first twelve. -->
-        <div class="field grow" id="xMonthlyField" hidden><label for="x-com-monthly">Monthly commission ($) <span class="req">*</span></label>
+        <div class="field" id="xMonthlyField" hidden><label for="x-com-monthly">Monthly commission ($) <span class="req">*</span></label>
           <div class="com-row"><input type="number" id="x-com-monthly" class="narrow" min="0" step="0.01" placeholder="auto">
           <span class="com-note" id="xMonthlyNote"></span></div>
         </div>
@@ -501,6 +521,9 @@
           <div class="com-row"><input type="number" id="x-payday" class="narrow" min="1" max="31" step="1" placeholder="issue day">
           <span class="com-note" id="xPayDayNote"></span></div>
         </div>
+      </div>
+      <h5 class="subhead">Status</h5>
+      <div class="form-grid">
         <div class="field"><label for="x-status">Status</label>
           <!-- Approved, Active and Pending were removed 2026-12-03. A deal saved
                under one of them keeps it: fillDealForm puts the stored value
@@ -515,19 +538,24 @@
         <!-- Only shown once the status is Chargeback: a clawback is a debt with
              that carrier, and the carrier withholds later commission until it
              is square. Defaults to the whole advance, which is the worst case. -->
+        <div class="field"><label for="x-issued-date">Issued date <span class="req" id="xIssuedReq" hidden>*</span><span id="xIssuedOpt" style="color:var(--text-muted)">(optional)</span></label><input type="date" id="x-issued-date"></div>
         <div class="field" id="xCbDateField" hidden><label for="x-cb-date">Debt starts</label>
           <div class="com-row"><input type="date" id="x-cb-date">
           <span class="com-note" id="xCbDateNote">the date the carrier posted it, not the lapse date</span></div>
         </div>
-        <div class="field grow" id="xCbAmountField" hidden><label for="x-cb-amount">Amount charged back ($)</label>
+        <div class="field" id="xCbAmountField" hidden><label for="x-cb-amount">Amount charged back ($)</label>
           <div class="com-row"><input type="number" id="x-cb-amount" class="narrow" min="0" step="0.01" placeholder="full advance">
           <span class="com-note" id="xCbNote"></span></div>
         </div>
+        <div class="field grow"><div class="checkrow">
+          <label class="check"><input type="checkbox" id="x-paid"> Paid</label>
+          <label class="check"><input type="checkbox" id="x-reqs"> Requirements</label>
+        </div></div>
+      </div>
+      <h5 class="subhead">Extras</h5>
+      <div class="form-grid">
         <div class="field"><label for="x-lead">Lead type</label><input type="text" id="x-lead" class="wide" list="xLeadList" placeholder="Goat aged $3" autocomplete="off"></div>
-        <div class="field"><label for="x-issued-date">Issued date <span class="req" id="xIssuedReq" hidden>*</span><span id="xIssuedOpt" style="color:var(--text-muted)">(optional)</span></label><input type="date" id="x-issued-date"></div>
         <div class="field grow"><label for="x-notes">Notes</label><input type="text" id="x-notes" class="wide" placeholder=""></div>
-        <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" id="x-paid"> Paid</label></div>
-        <div class="field"><label>&nbsp;</label><label class="check"><input type="checkbox" id="x-reqs"> Requirements</label></div>
       </div>
       </div>
 
