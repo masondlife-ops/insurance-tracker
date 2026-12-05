@@ -2316,9 +2316,53 @@
      cloudPush(true) skips that merge, for the cases that genuinely mean "my
      whole document wins": a CSV import, a restore from backup, and the first
      device seeding an empty cloud. */
+  /* A full push is the one operation that can take deals away: it skips the
+     merge below, so whatever this device holds becomes the row. "Replace all
+     current data with this backup?" does warn, but it never says what you are
+     giving up -- restore a six-week-old file and a whole book goes quietly.
+     So before a full push lands, read the row and count. If the cloud has
+     deals this push would drop, say how many and let the person back out.
+
+     Backing out takes the cloud copy rather than leaving the device as it is,
+     so a declined restore doesn't strand a half-wiped tracker locally. */
+  function confirmFullPush() {
+    return sb.from(CLOUD_TABLE).select("data").eq("user_id", cloudUser.id).maybeSingle()
+      .then(function (r) { return (!r.error && r.data && r.data.data) || null; },
+            function () { return null; })
+      .then(function (cloudData) {
+        var had = ((cloudData && cloudData.deals) || []).length;
+        var keeping = ((state && state.deals) || []).length;
+        var losing = had - keeping;
+        if (losing <= 0) return true;
+        var ok = confirm(
+          "This replaces your tracker with " + keeping + " deal" + (keeping === 1 ? "" : "s") +
+          ".\n\nThe copy in your account has " + had + ", so " + losing + " deal" +
+          (losing === 1 ? "" : "s") + " would be removed everywhere, on every device." +
+          "\n\nGo ahead?");
+        if (!ok) {
+          // Put the account's copy back on this device so nothing is left half done.
+          state = migrate(cloudData);
+          try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+          try { localStorage.setItem(PENDING_KEY, "0"); } catch (e) {}
+          render();
+          setSyncPill("Saved", "saved");
+        }
+        return ok;
+      });
+  }
+
   function cloudPush(full) {
     if (!cloudOn || !cloudUser) return;
     clearTimeout(cloudRetryTimer);
+
+    if (full && !cloudPushChecked) {
+      return confirmFullPush().then(function (ok) {
+        if (!ok) return;
+        cloudPushChecked = true;
+        return Promise.resolve(cloudPush(true)).then(function () { cloudPushChecked = false; },
+                                                     function (e) { cloudPushChecked = false; throw e; });
+      });
+    }
 
     var read = full
       ? Promise.resolve(null)
@@ -2370,6 +2414,10 @@
         teamSchedulePublish();
       });
   }
+
+  // Set only while a full push that the person already approved is running,
+  // so the confirmation is asked once and not again on the retry.
+  var cloudPushChecked = false;
 
   function cloudPull() {
     // If this device has local edits the cloud never confirmed (e.g. it dropped
