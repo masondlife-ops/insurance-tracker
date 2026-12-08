@@ -77,5 +77,54 @@ const big = CompCalc.quote({ carrier: 'InstaBrain', product: 'Guaranteed Issue G
 t('capped at the advance limit', big.amount, 2500);
 t('and says what it would have been', Math.round(big.full), 4894);
 
+console.log('5. the IUL sheet added 2026-12-08');
+/* Three of the five columns on that sheet reproduce arrays already in the
+   file. That is the strongest check available on a hand-transcribed table,
+   so it is pinned here: if a future edit changes one copy and not the other,
+   the guide has started disagreeing with itself. */
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+t('Transamerica FFL IUL is the UL column',
+  same(COMP_CARRIERS['Transamerica'].products['FFL IUL'],
+       COMP_CARRIERS['Transamerica'].products['UL']), true);
+t('NLG SummitLife matches Flex Life',
+  same(COMP_CARRIERS['NLG'].products['SummitLife IUL'],
+       COMP_CARRIERS['NLG'].products['Flex Life IUL']), true);
+/* Flex Life and the older "Universal Life" row differ at 145 and nowhere
+   else. Pinned so the difference stays deliberate rather than drifting. */
+const ul = COMP_CARRIERS['NLG'].products['Universal Life'];
+const fx = COMP_CARRIERS['NLG'].products['Flex Life IUL'];
+t('NLG 145 is the one disagreement', ul[0] + ' vs ' + fx[0], 'null vs 110');
+t('and they agree everywhere below it', same(ul.slice(1), fx.slice(1)), true);
+
+/* Read straight off the sheet, top and bottom of each new column. */
+t('Americo Instant Decision at 145', COMP_CARRIERS['Americo'].products['Instant Decision'][0], 130);
+t('Americo Instant Decision at 65',  COMP_CARRIERS['Americo'].products['Instant Decision'][16], 50);
+t('Ethos Ameritas at 145', COMP_CARRIERS['Ethos'].products['Ameritas'][0], 125);
+t('Ethos Ameritas at 65',  COMP_CARRIERS['Ethos'].products['Ameritas'][16], 45);
+t('NLG Flex Life flattens at the top', fx[0] === fx[1] && fx[0] === 110, true);
+t('NLG Flex Life flattens at the bottom', fx[15] === fx[16] && fx[16] === 40, true);
+t('Transamerica FFL IUL drops 10 at 105', COMP_CARRIERS['Transamerica'].products['FFL IUL'][8], 80);
+
+console.log('6. the new IULs price on target premium, not AP');
+/* Every one of these is universal life except Americo's and Ethos's, and
+   getting that wrong is a 10x error on a big case rather than a rounding
+   one. */
+t('Flex Life IUL is a UL', CompCalc.looksLikeIul('Flex Life IUL'), true);
+t('SummitLife IUL is a UL', CompCalc.looksLikeIul('SummitLife IUL'), true);
+t('FFL IUL is a UL', CompCalc.looksLikeIul('FFL IUL'), true);
+t('Instant Decision is not', CompCalc.looksLikeIul('Instant Decision'), false);
+t('Ameritas is not', CompCalc.looksLikeIul('Ameritas'), false);
+
+/* $12,000 AP with a $2,000 target at level 145 on Flex Life: 110% of the
+   target, not of the AP, nine twelfths advanced -- $1,650, well under the
+   cap. Priced off AP it would have hit the cap and looked fine. */
+const fl = CompCalc.quote({ carrier: 'NLG', product: 'Flex Life IUL', level: 145, ap: 12000, target: 2000 });
+t('prices on the target', fl.basis, 2000);
+t('1650, not the capped 2500', fl.amount, 1650);
+/* No target typed yet: no figure at all rather than an AP-based wrong one. */
+const nt = CompCalc.quote({ carrier: 'NLG', product: 'SummitLife IUL', level: 145, ap: 12000 });
+t('no target means no number', nt.amount, null);
+t('and it says why', nt.needsTarget, true);
+
 console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
 process.exit(fail ? 1 : 0);

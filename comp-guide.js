@@ -36,7 +36,8 @@ window.COMP_CARRIERS = {
   "Americo": {
     products: {
       "HMS 125":       [145,140,135,130,125,120,115,110,105,100,95,90,85,80,75,70,65],
-      "Eagle Premier": [135,135,130,125,120,115,110,105,100,95,90,85,80,75,70,65,60]
+      "Eagle Premier": [135,135,130,125,120,115,110,105,100,95,90,85,80,75,70,65,60],
+      "Instant Decision": [130,125,120,115,110,105,100,95,90,85,80,75,70,65,60,55,50]
     }
   },
 
@@ -73,7 +74,13 @@ window.COMP_CARRIERS = {
       "TruStage Advantage WL - Age 60-80":     [120,120,115,110,105,100,95,90,85,82.5,80,77.5,75,72.5,65,60,55],
       "TruStage Advantage WL - Age 20-59, 80+": [72,72,67,62,59,56,53,50,47,45.5,44,42.5,41,39.5,39.5,39.5,39.5],
       "TruStage Guaranteed Acceptance Whole Life": [30,27.5,25,22.5,20,17.5,15,12.5,10,7.5,5,2.5,2.5,2.5,2.5,2.5,2.5],
-      "TruStage Accidental Death":  [85,85,80,75,70,65,60,55,50,45,40,35,30,25,25,25,25]
+      "TruStage Accidental Death":  [85,85,80,75,70,65,60,55,50,45,40,35,30,25,25,25,25],
+      /* Printed under the Ethos banner as a column of its own, named for the
+         carrier behind it rather than for a product. Transcribed as printed.
+         Not treated as universal life, so it prices on AP -- if it turns out
+         to be a UL, the name needs "UL" in it for the target-premium rule to
+         fire. */
+      "Ameritas": [125,120,115,110,105,100,95,90,85,80,75,70,65,60,55,50,45]
     }
   },
 
@@ -114,7 +121,14 @@ window.COMP_CARRIERS = {
 
   "NLG": {
     products: {
-      "Universal Life": [null,110,105,100,95,90,85,80,75,70,65,60,55,50,45,40,40]
+      /* "Universal Life" predates the two named columns below and holds the
+         same sixteen rates they do, differing only at 145, where it says the
+         product is not sold and the 2026-12-08 sheet says 110%. Left as it
+         was rather than quietly corrected, because one of the three may be a
+         genuinely different product; the named entries are the ones to pick. */
+      "Universal Life":  [null,110,105,100,95,90,85,80,75,70,65,60,55,50,45,40,40],
+      "Flex Life IUL":   [110,110,105,100,95,90,85,80,75,70,65,60,55,50,45,40,40],
+      "SummitLife IUL":  [110,110,105,100,95,90,85,80,75,70,65,60,55,50,45,40,40]
     }
   },
 
@@ -142,7 +156,13 @@ window.COMP_CARRIERS = {
   "Transamerica": {
     products: {
       "FE": [140,140,135,130,125,120,115,110,105,100,95,90,85,80,75,70,70],
-      "UL": [120,120,115,110,105,100,95,90,80,75,70,60,55,50,45,40,40]
+      "UL": [120,120,115,110,105,100,95,90,80,75,70,60,55,50,45,40,40],
+      /* The same column as "UL" above, under the name the carrier and the
+         guide both use. Worth having as its own entry because a deal typed
+         "FFIUL" is what actually turns up on a statement. The sequence is not
+         a straight line -- it drops 10 at 105 and again at 90 -- and that is
+         how it is printed. */
+      "FFL IUL": [120,120,115,110,105,100,95,90,80,75,70,60,55,50,45,40,40]
     }
   },
 
