@@ -84,6 +84,28 @@ window.COMP_CARRIERS = {
     }
   },
 
+  /* InstaBrain's own comp sheet, supplied 2026-12-08 -- not part of the
+     08/26/2026 FFL revision above, so it is dated separately in case the two
+     fall out of step later.
+
+     Both products are rated by issue age, and the guide prints three bands.
+     There is no age field on a deal, so the band is part of the product name,
+     the same way Ethos's TruStage Advantage WL is split above. Pick the band
+     that matches the client's issue age.
+
+     The guide's bottom row covers levels 65-70 together, so both carry the
+     same rate. Years 2+ are 0% across every band, which is what this file
+     already assumes -- it holds first-year rates only. */
+  "InstaBrain": {
+    products: {
+      "Final Expense Whole Life - Ages 50-69":      [127.5,125,122.5,120,117.5,115,112.5,110,107.5,105,102.5,100,97.5,95,92.5,90,90],
+      "Final Expense Whole Life - Ages 70-79":      [102.5,100,97.5,95,92.5,90,87.5,85,82.5,80,77.5,75,72.5,70,67.5,65,65],
+      "Final Expense Whole Life - Ages 80+":        [87.5,85,82.5,80,77.5,75,72.5,70,67.5,65,62.5,60,57.5,55,52.5,50,50],
+      "Guaranteed Issue GDB Whole Life - Ages 50-69": [72.5,70,67.5,65,62.5,60,57.5,55,52.5,50,47.5,45,42.5,40,37.5,35,35],
+      "Guaranteed Issue GDB Whole Life - Ages 70-79": [52.5,50,47.5,45,42.5,40,37.5,35,32.5,30,27.5,25,22.5,20,17.5,15,15],
+      "Guaranteed Issue GDB Whole Life - Ages 80+":   [42.5,40,37.5,35,32.5,30,27.5,25,22.5,20,17.5,15,12.5,10,7.5,5,5]
+    }
+  },
   "Ladder Life": {
     products: {
       "FX": [null,120,115,110,105,100,95,90,85,80,75,70,65,60,50,50,50]
