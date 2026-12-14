@@ -389,6 +389,35 @@
   .coming-row .cm { font-weight: 600; min-width: 120px; }
   .coming-row .cv { font-weight: 700; font-variant-numeric: tabular-nums; }
   .coming-row .csub { font-size: 12px; color: var(--text-muted); margin-left: auto; text-align: right; }
+  /* The month's payments, one row per deal. Capped height with its own
+     scrollbar: the whole point of this card is to answer "what am I being
+     paid on" without the page growing a screen taller in a busy month. The
+     cap is a round number of rows rather than a pixel guess, so a short
+     month shows short and a long one scrolls. */
+  .pay-list { max-height: 268px; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+  .pay-row { display: flex; align-items: baseline; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+  .pay-row:last-child { border-bottom: 0; }
+  /* The client name owns the leftover width and everything else is sized to
+     its content -- the name is the thing being looked up, so it must not be
+     the first thing to collapse. */
+  .pay-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 auto; }
+  .pay-sub { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .pay-who { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pay-meta { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+  .pay-amt { font-weight: 700; font-variant-numeric: tabular-nums; flex: none; white-space: nowrap; }
+  .pay-kind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+              color: var(--text-muted); border: 1px solid var(--border);
+              border-radius: 999px; padding: 1px 7px; white-space: nowrap; flex: none; }
+  /* On a phone one line cannot hold a name, a badge, a carrier and an amount:
+     the name was being squeezed to two letters while the carrier sat there in
+     full. Stack the badge and carrier under the name instead. */
+  @media (max-width: 560px) {
+    .pay-main { flex-direction: column; align-items: flex-start; gap: 3px; }
+    /* Badge and carrier stay on ONE line under the name. Letting each take a
+       line of its own made every row three deep, so only three deals fitted
+       in the card -- which is the opposite of the point. */
+    .pay-sub { flex-wrap: wrap; }
+  }
   .muted { color: var(--text-muted); }
   td.pos { color: var(--good); font-weight: 600; }
   td.neg { color: var(--danger); font-weight: 600; }
@@ -667,6 +696,14 @@
     </form>
 
     <div id="debtRows"></div>
+  </div>
+
+  <!-- Which deals make up this month's commission. Follows the month arrows
+       in the header, so its total is the same number the hero shows. -->
+  <div class="card" id="payingCard" hidden>
+    <div class="card-head"><h2>Getting paid <span class="hint" id="payingHint"></span></h2></div>
+    <div class="pay-list" id="payingRows"></div>
+    <div class="debt-total" id="payingNote"></div>
   </div>
 
   <!-- What is already booked to arrive: back ends from policies written months
@@ -1038,6 +1075,7 @@
     safeRender("pace", renderPace);
     safeRender("mix", renderMix);
     safeRender("debt", renderDebt);
+    safeRender("paying", renderPaying);
     safeRender("coming", renderComing);
     safeRender("byCarrier", renderByCarrier);
     safeRender("byLead", renderByLead);
@@ -1292,6 +1330,85 @@
           "</div>" + adjList(p.label);
         }).join("")
       : '<div class="debt-empty">No carrier debt.</div>';
+  }
+
+  /* ---------- which deals make up this month's commission ----------
+
+     The hero says what the month pays. This says what it is paid ON, which
+     is not the same question once a book is a few months old: most of a
+     month's money can come from policies written long enough ago that they
+     are off the bottom of the deals table.
+
+     Grouped by deal, not by payment. A deal can pay twice in one month -- a
+     paid-as-earned instalment and a capped advance releasing, say -- and two
+     rows for one client reads like a double payment when it is not. */
+  var PAY_KIND_LABEL = {
+    advance: "Advance",
+    backend: "Back end",
+    earned:  "As earned",
+    balance: "Cap release"
+  };
+
+  /* Pure: payments in, display rows out. Kept free of the DOM so the test can
+     run the real function rather than a retyped copy of it. */
+  function payingRows(payments, byId) {
+    var groups = {};
+    (payments || []).forEach(function (e) {
+      var key = e.dealId || ("pay:" + e.id);
+      var g = groups[key] || (groups[key] = {
+        key: key, who: "", carrier: e.carrier || "",
+        net: 0, gross: 0, applied: 0, kinds: []
+      });
+      var d = e.dealId && byId ? byId[e.dealId] : null;
+      /* The deal's own client name first; the payment's label is what the
+         debt module copied off it, and is the only thing left for a payment
+         whose deal has since been removed. */
+      if (!g.who) g.who = (d && d.client) || e.label || "—";
+      if (!g.carrier) g.carrier = (d && d.carrier) || "";
+      g.net += e.net || 0;
+      g.gross += e.amount || 0;
+      g.applied += e.applied || 0;
+      var k = PAY_KIND_LABEL[e.payKind] || "Commission";
+      if (g.kinds.indexOf(k) < 0) g.kinds.push(k);
+    });
+    return Object.keys(groups).map(function (k) { return groups[k]; })
+      .sort(function (a, b) { return b.net - a.net || b.gross - a.gross; });
+  }
+
+  function renderPaying() {
+    var card = $("payingCard");
+    if (!card) return;
+    var pays = monthPayments(currentMonth);
+    if (!pays.length) { card.hidden = true; return; }
+    card.hidden = false;
+
+    var rows = payingRows(pays, dealsById());
+    var net = rows.reduce(function (t, r) { return t + r.net; }, 0);
+    var held = rows.reduce(function (t, r) { return t + r.applied; }, 0);
+
+    $("payingHint").textContent =
+      rows.length + (rows.length === 1 ? " deal · " : " deals · ") + money(net);
+
+    $("payingRows").innerHTML = rows.map(function (r) {
+      var meta = r.carrier || "";
+      if (r.applied > 0.005) meta += (meta ? " · " : "") + money(r.applied) + " to debt";
+      return '<div class="pay-row">' +
+        '<div class="pay-main">' +
+          '<div class="pay-who">' + esc(r.who) + "</div>" +
+          '<div class="pay-sub">' +
+            '<span class="pay-kind">' + esc(r.kinds.join(" + ")) + "</span>" +
+            (meta ? '<span class="pay-meta">' + esc(meta) + "</span>" : "") +
+          "</div>" +
+        "</div>" +
+        '<div class="pay-amt">' + money(r.net) + "</div>" +
+      "</div>";
+    }).join("");
+
+    $("payingNote").textContent = held > 0.005
+      ? "Paid on " + rows.length + (rows.length === 1 ? " policy" : " policies") +
+        " this month. " + money(held) + " of it went to a carrier balance."
+      : "Paid on " + rows.length + (rows.length === 1 ? " policy" : " policies") +
+        " this month — including back ends from policies written earlier.";
   }
 
   /* ---------- what is already booked to arrive ----------
