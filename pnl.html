@@ -405,6 +405,12 @@
   .pay-who { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pay-meta { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
   .pay-amt { font-weight: 700; font-variant-numeric: tabular-nums; flex: none; white-space: nowrap; }
+  /* Sized down from .btn.small so a row stays a row. Hidden until the row is
+     hovered on a mouse, always visible on touch where there is no hover. */
+  .pay-go { flex: none; font-size: 12px; padding: 3px 9px; text-decoration: none;
+            white-space: nowrap; opacity: 0; transition: opacity .12s ease; }
+  .pay-row:hover .pay-go, .pay-go:focus-visible { opacity: 1; }
+  @media (hover: none) { .pay-go { opacity: 1; } }
   .pay-kind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
               color: var(--text-muted); border: 1px solid var(--border);
               border-radius: 999px; padding: 1px 7px; white-space: nowrap; flex: none; }
@@ -701,9 +707,14 @@
   <!-- Which deals make up this month's commission. Follows the month arrows
        in the header, so its total is the same number the hero shows. -->
   <div class="card" id="payingCard" hidden>
-    <div class="card-head"><h2>Getting paid <span class="hint" id="payingHint"></span></h2></div>
-    <div class="pay-list" id="payingRows"></div>
-    <div class="debt-total" id="payingNote"></div>
+    <div class="card-head">
+      <h2>Getting paid <span class="hint" id="payingHint"></span></h2>
+      <button type="button" class="btn secondary small" id="payingToggle" aria-expanded="false" aria-controls="payingWrap">Show deals</button>
+    </div>
+    <div id="payingWrap" hidden>
+      <div class="pay-list" id="payingRows"></div>
+      <div class="debt-total" id="payingNote"></div>
+    </div>
   </div>
 
   <!-- What is already booked to arrive: back ends from policies written months
@@ -1356,7 +1367,7 @@
     (payments || []).forEach(function (e) {
       var key = e.dealId || ("pay:" + e.id);
       var g = groups[key] || (groups[key] = {
-        key: key, who: "", carrier: e.carrier || "",
+        key: key, dealId: e.dealId || null, who: "", carrier: e.carrier || "",
         net: 0, gross: 0, applied: 0, kinds: []
       });
       var d = e.dealId && byId ? byId[e.dealId] : null;
@@ -1373,6 +1384,31 @@
     });
     return Object.keys(groups).map(function (k) { return groups[k]; })
       .sort(function (a, b) { return b.net - a.net || b.gross - a.gross; });
+  }
+
+  /* Collapsed by default: the card answers "how much" in its header and only
+     costs vertical space when you ask it "which deals". The choice is
+     remembered per device, so someone who always wants it open gets it open. */
+  var PAYING_OPEN_KEY = "agentHub.pnl.payingOpen.v1";
+  function payingIsOpen() {
+    try { return localStorage.getItem(PAYING_OPEN_KEY) === "1"; } catch (e) { return false; }
+  }
+  function applyPayingOpen() {
+    var wrap = $("payingWrap"), btn = $("payingToggle");
+    if (!wrap || !btn) return;
+    var open = payingIsOpen();
+    wrap.hidden = !open;
+    btn.textContent = open ? "Hide" : "Show deals";
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  function wirePaying() {
+    var btn = $("payingToggle");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      try { localStorage.setItem(PAYING_OPEN_KEY, payingIsOpen() ? "0" : "1"); } catch (e) {}
+      applyPayingOpen();
+    });
+    applyPayingOpen();
   }
 
   function renderPaying() {
@@ -1401,9 +1437,16 @@
           "</div>" +
         "</div>" +
         '<div class="pay-amt">' + money(r.net) + "</div>" +
+        /* Only when the payment still points at a deal that exists -- a link
+           to a removed one would open an empty sheet. */
+        (r.dealId
+          ? '<a class="btn secondary small pay-go" href="clients.html?deal=' +
+            encodeURIComponent(r.dealId) + '">View</a>'
+          : "") +
       "</div>";
     }).join("");
 
+    applyPayingOpen();
     $("payingNote").textContent = held > 0.005
       ? "Paid on " + rows.length + (rows.length === 1 ? " policy" : " policies") +
         " this month. " + money(held) + " of it went to a carrier balance."
@@ -2112,6 +2155,8 @@
   });
 
   if (window.HubSettings) HubSettings.mount($("themeBtn").parentNode, $("themeBtn"));
+
+  wirePaying();
 
   /* No add button here. Policies are logged on the Clients page, against the
      client who holds them. */

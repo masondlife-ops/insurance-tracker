@@ -14,7 +14,7 @@ global.window = global;
 
 const src = fs.readFileSync(path.join(__DIR__, 'pnl.html'), 'utf8');
 const start = src.indexOf('  var PAY_KIND_LABEL = {');
-const end = src.indexOf('  function renderPaying()');
+const end = src.indexOf('  /* Collapsed by default');
 if (start < 0 || end < 0 || end <= start) {
   console.error('Could not lift payingRows out of pnl.html -- the anchors moved.');
   process.exit(1);
@@ -96,6 +96,26 @@ const held = payingRows(
      net: 0, amount: 600, applied: 600, payKind: 'advance' }], {});
 t('nets to nothing', held[0].net, 0);
 t('but the row knows why', held[0].applied, 600);
+
+console.log('7. the View link needs a deal to point at');
+/* The row carries the deal id so the card can link to it on the Clients
+   page. A payment whose deal is gone must NOT get a link -- it would open
+   an empty policy sheet, which looks like a bug rather than a missing deal. */
+const linked = payingRows(monthPayments('2026-10', view(book)), byId(book));
+t('a real deal carries its id', (linked.find(r => r.who === 'Cara Lin') || {}).dealId, 'c');
+t('an orphaned payment carries none',
+  payingRows([{ id: 'x', carrier: 'NLG', label: 'Dee Vance', net: 400, amount: 400,
+                applied: 0, payKind: 'backend' }], {})[0].dealId, null);
+
+console.log('8. the page wires the collapse and the link');
+/* Lifted logic cannot see the markup, so check the page itself: the pieces
+   the card needs in order to collapse and to link out. */
+const has = (needle, name) => t(name, src.indexOf(needle) > -1, true);
+has('id="payingToggle"', 'a toggle button exists');
+has('id="payingWrap" hidden', 'the body starts hidden in the markup');
+has('wirePaying();', 'the toggle is wired at boot');
+has("clients.html?deal=", 'rows link to the Clients page');
+has('encodeURIComponent(r.dealId)', 'the id is escaped into the URL');
 
 console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
 process.exit(fail ? 1 : 0);

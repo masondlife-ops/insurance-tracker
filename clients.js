@@ -1183,6 +1183,29 @@
     return clientById(d.clientId) || clientByName(d.client) || null;
   }
 
+  /* ---------- arriving from a "View" link on the PNL page ----------
+
+     clients.html?deal=<id> opens that policy's sheet. The id is read once at
+     load; the deal itself may not be in hand yet, because the cloud pull can
+     land after the first render, so this is retried on every state change
+     until the deal turns up and then forgotten. */
+  var pendingDealId = (function () {
+    try { return new URLSearchParams(location.search).get("deal") || ""; }
+    catch (e) { return ""; }
+  })();
+
+  function openPendingDeal() {
+    if (!pendingDealId) return;
+    var want = pendingDealId;
+    var found = (state().deals || []).some(function (d) { return d && d.id === want; });
+    if (!found) return;                       // not loaded yet, or no such deal
+    pendingDealId = "";
+    /* Drop the query before opening, so a refresh or a back-navigation does
+       not reopen the sheet over whatever the user moved on to. */
+    try { history.replaceState(null, "", location.pathname); } catch (e) {}
+    editDeal(want);
+  }
+
   function editDeal(id) {
     var d = state().deals.find(function (x) { return x.id === id; });
     if (!d) return;
@@ -1485,10 +1508,10 @@
     // There is one session across the hub, so no sign-in form here: the Deals
     // page owns that, and sending them there avoids a second copy of auth.
     onSignedOut: function () { location.replace("pnl.html"); },
-    onReady: function () { dealMonth = thisMonth(); wire(); renderBook(); }
+    onReady: function () { dealMonth = thisMonth(); wire(); renderBook(); openPendingDeal(); }
   });
 
-  S.onChange(renderBook);
+  S.onChange(function () { renderBook(); openPendingDeal(); });
 
   function revealTabs(user) {
     var sb = S.client;
