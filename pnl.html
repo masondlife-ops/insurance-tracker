@@ -394,6 +394,12 @@
      paid on" without the page growing a screen taller in a busy month. The
      cap is a round number of rows rather than a pixel guess, so a short
      month shows short and a long one scrolls. */
+  /* In a card head the figure carries the colour, not the words around it:
+     money coming to you green, money you owe red. money() only ever returns
+     digits, commas, a dollar sign or an em dash, so these go in as markup
+     without escaping anything typed by a person. */
+  .hint .amt-in  { color: var(--good); font-weight: 600; }
+  .hint .amt-out { color: var(--danger); font-weight: 600; }
   .pay-list { max-height: 268px; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
   .pay-row { display: flex; align-items: baseline; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); }
   .pay-row:last-child { border-bottom: 0; }
@@ -1376,8 +1382,8 @@
     refreshDebtCarriers();
 
     var outstanding = res.carriers.filter(function (p) { return p.debt > 0.005; });
-    $("debtHint").textContent = outstanding.length
-      ? money(res.totalDebt) + " outstanding"
+    $("debtHint").innerHTML = outstanding.length
+      ? '<span class="amt-out">' + money(res.totalDebt) + "</span> outstanding"
       : "all clear";
 
     $("debtRows").innerHTML = res.carriers.length
@@ -1452,8 +1458,9 @@
     var net = rows.reduce(function (t, r) { return t + r.net; }, 0);
     var held = rows.reduce(function (t, r) { return t + r.applied; }, 0);
 
-    $("payingHint").textContent =
-      rows.length + (rows.length === 1 ? " deal · " : " deals · ") + money(net);
+    $("payingHint").innerHTML =
+      rows.length + (rows.length === 1 ? " deal · " : " deals · ") +
+      '<span class="amt-in">' + money(net) + "</span>";
 
     $("payingRows").innerHTML = rows.map(function (r) {
       var meta = r.carrier || "";
@@ -1513,7 +1520,8 @@
     card.hidden = false;
 
     var total = keys.reduce(function (t, k) { return t + months[k].net; }, 0);
-    $("comingHint").textContent = money(total) + " over the next " +
+    $("comingHint").innerHTML = '<span class="amt-in">' + money(total) +
+      "</span> over the next " +
       keys.length + (keys.length === 1 ? " month" : " months");
 
     $("comingRows").innerHTML = keys.map(function (k) {

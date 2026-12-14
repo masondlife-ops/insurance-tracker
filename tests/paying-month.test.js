@@ -126,6 +126,12 @@ has("localStorage.getItem(key) === \"1\"", 'open only when explicitly stored');
 /* "+ Adjust" lives inside the folded body, so it has to unfold first or it
    focuses a field nobody can see. */
 has('if (debtFold) debtFold.open();', 'the adjust form unfolds the card');
+/* The three headline figures go in as markup now, so the colour classes
+   have to survive any rewrite of those lines. */
+has('class="amt-in"', 'money coming in is marked up');
+has('class="amt-out"', 'money owed is marked up');
+has('.hint .amt-in', 'and the classes are styled');
+
 const order = ['payingCard', 'debtCard', 'comingCard'].map(id => src.indexOf('id="' + id + '"'));
 t('Getting paid sits above Carrier debt', order[0] < order[1], true);
 t('and Carrier debt above Coming up', order[1] < order[2], true);
