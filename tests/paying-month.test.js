@@ -14,7 +14,7 @@ global.window = global;
 
 const src = fs.readFileSync(path.join(__DIR__, 'pnl.html'), 'utf8');
 const start = src.indexOf('  var PAY_KIND_LABEL = {');
-const end = src.indexOf('  /* Collapsed by default');
+const end = src.indexOf('  function renderPaying()');
 if (start < 0 || end < 0 || end <= start) {
   console.error('Could not lift payingRows out of pnl.html -- the anchors moved.');
   process.exit(1);
@@ -113,7 +113,22 @@ console.log('8. the page wires the collapse and the link');
 const has = (needle, name) => t(name, src.indexOf(needle) > -1, true);
 has('id="payingToggle"', 'a toggle button exists');
 has('id="payingWrap" hidden', 'the body starts hidden in the markup');
-has('wirePaying();', 'the toggle is wired at boot');
+has('cardCollapse("agentHub.pnl.payingOpen.v1"', 'the toggle is wired at boot');
+
+console.log('9. all three detail cards fold, and the order is right');
+['debt', 'coming'].forEach(n => {
+  has('id="' + n + 'Wrap" hidden', n + ' starts hidden too');
+  has('id="' + n + 'Toggle"', n + ' has a toggle');
+});
+/* Closed is the default because localStorage holds nothing on a new device
+   and cardCollapse only opens on an explicit "1". */
+has("localStorage.getItem(key) === \"1\"", 'open only when explicitly stored');
+/* "+ Adjust" lives inside the folded body, so it has to unfold first or it
+   focuses a field nobody can see. */
+has('if (debtFold) debtFold.open();', 'the adjust form unfolds the card');
+const order = ['payingCard', 'debtCard', 'comingCard'].map(id => src.indexOf('id="' + id + '"'));
+t('Getting paid sits above Carrier debt', order[0] < order[1], true);
+t('and Carrier debt above Coming up', order[1] < order[2], true);
 has("clients.html?deal=", 'rows link to the Clients page');
 has('encodeURIComponent(r.dealId)', 'the id is escaped into the URL');
 
