@@ -1,0 +1,168 @@
+/* All Star OS -> hub mapping, and above all what an import must NOT do.
+   Run:  node tests/allstar-map.test.js
+
+   The fixture is the real shape returned by clients.list on 2026-12-16,
+   names changed. Jermaine is the case that decided the rule: All Star says
+   "sale", the hub says Declined, and an import that trusted All Star would
+   have quietly turned a declined deal back into a sale. */
+
+const AS = require('../allstar-map.js');
+
+let fail = 0;
+function t(name, got, want) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  console.log((ok ? '  ok   ' : '  FAIL ') + name + '   got ' + JSON.stringify(got) + ' want ' + JSON.stringify(want));
+  if (!ok) fail++;
+}
+
+const rec = (over) => Object.assign({
+  id: 'as-1', client_name: 'Ann Lee', annual_premium: 540,
+  sale_status: 'sale', date: '2026-12-02', submit_date: '2026-12-02',
+  issue_date: '2026-12-16',
+  selected_quote: { carrier: 'Americo', policy_type: 'Whole Life' }
+}, over);
+
+console.log('1. one record becomes a deal');
+let m = AS.mapRecord(rec({
+  selected_quote: { carrier: 'Transamerica', policy_type: 'IUL', coverage: '480000', premium: '850' },
+  annual_premium: 10200
+}));
+t('carrier comes out of the quote', m.carrier, 'Transamerica');
+t('so does the product', m.type, 'IUL');
+t('monthly premium too', m.monthly, 850);
+t('and the face amount', m.face, 480000);
+t('annual premium is its own field', m.ap, 10200);
+t('the id is kept so the next run can match on it', m.allstarId, 'as-1');
+
+console.log('2. three sale states read into five');
+t('a sale with an issue date is issued', AS.statusFrom(rec()), 'Issued');
+t('a sale without one is still submitted', AS.statusFrom(rec({ issue_date: null })), 'Submitted');
+t('missed is declined', AS.statusFrom(rec({ sale_status: 'missed' })), 'Declined');
+t('in progress is submitted', AS.statusFrom(rec({ sale_status: 'in_progress' })), 'Submitted');
+t('and anything unknown is treated as submitted, not dropped',
+  AS.statusFrom(rec({ sale_status: 'something new' })), 'Submitted');
+
+console.log('3. a deal the hub has never seen');
+let p = AS.plan({ records: [rec()], deals: [] });
+t('is created', p.create.length, 1);
+t('nothing to fill', p.fill.length, 0);
+t('and nothing to argue about', p.flags.length, 0);
+
+console.log('4. the FIRST import links, it does not duplicate');
+/* The book was typed in by hand, so no deal carries an allstarId yet. Matching
+   on name and premium is what stops the first run doubling the whole book. */
+let deals = [{ id: 'd1', client: 'ANN  LEE', ap: '540', carrier: 'Americo', status: 'Issued' }];
+p = AS.plan({ records: [rec()], deals });
+t('no duplicate created', p.create.length, 0);
+t('it linked instead', p.linked, 1);
+t('and wrote the id down for next time', p.fill[0].fields.allstarId, 'as-1');
+
+console.log('5. blanks get filled, values never get overwritten');
+deals = [{ id: 'd1', allstarId: 'as-1', client: 'Ann Lee', ap: 540, carrier: '', type: null, status: 'Issued' }];
+p = AS.plan({ records: [rec()], deals });
+t('the empty carrier is filled', p.fill[0].fields.carrier, 'Americo');
+t('and the missing product', p.fill[0].fields.type, 'Whole Life');
+t('the premium that already agreed is left alone', 'ap' in p.fill[0].fields, false);
+t('nothing was flagged', p.flags.length, 0);
+
+console.log('6. a real disagreement is reported, not applied');
+deals = [{ id: 'd1', allstarId: 'as-1', client: 'Ann Lee', ap: 540, status: 'Issued',
+           issuedDate: '2027-01-13' }];
+p = AS.plan({ records: [rec({ issue_date: '2026-12-16' })], deals });
+t('one flag', p.flags.length, 1);
+t('on the issue date', p.flags[0].field, 'issuedDate');
+t('the hub value is kept', p.flags[0].hub, '2027-01-13');
+t('and theirs is shown beside it', p.flags[0].allstar, '2026-12-16');
+t('and NOTHING was queued to change the hub value',
+  p.fill.length ? ('issuedDate' in p.fill[0].fields) : false, false);
+
+console.log('7. the case that decided the rule');
+/* Chargebacks and cancellations are deliberately not kept in All Star, so it
+   says "sale" for all of them, forever. Flagging those would bury the real
+   conflicts within a month. */
+['Declined', 'Cancelled', 'Chargeback'].forEach(function (s) {
+  deals = [{ id: 'd1', allstarId: 'as-1', client: 'Ann Lee', ap: 540, status: s }];
+  p = AS.plan({ records: [rec()], deals });
+  const got = p.fill.length ? p.fill[0].fields : {};
+  t(s + ' keeps its status', 'status' in got, false);
+  t('and never gains an issue date -- it did not issue', 'issuedDate' in got, false);
+  t('nothing is flagged either', p.flags.length, 0);
+  t('but the carrier may still be filled in', got.carrier, 'Americo');
+});
+
+console.log('8. a status disagreement that IS worth seeing');
+deals = [{ id: 'd1', allstarId: 'as-1', client: 'Ann Lee', ap: 540, status: 'Issued' }];
+p = AS.plan({ records: [rec({ sale_status: 'missed' })], deals });
+t('issued here, missed there, so flag it', p.flags.length, 1);
+t('status', p.flags[0].field, 'status');
+
+console.log('8b. the same person, written two ways');
+t('a bare first name fits a full one', AS.nameFits('Shelly', 'Shelly Smith'), true);
+t('a middle name does not break it',
+  AS.nameFits('Franklin Walker Jr', 'Franklin martell walker Jr'), true);
+t('two different people never fit', AS.nameFits('Ann Lee', 'Bob Lee'), false);
+t('nor do two siblings', AS.nameFits('Sam Lee', 'Sam Carter'), false);
+/* Premium alone is not enough: two deals that both fit link NEITHER, because a
+   wrong link merges two clients and nobody would notice. */
+deals = [{ id: 'd1', client: 'Ann Lee', ap: 540 }, { id: 'd2', client: 'Ann Lee', ap: 540 }];
+p = AS.plan({ records: [rec({ client_name: 'Ann Lee' })], deals });
+t('an ambiguous match links nothing', p.linked, 0);
+t('and is left as a new record for a person to sort out', p.create.length, 1);
+
+console.log('9. the same number written differently is not a conflict');
+t('string and number premium', AS.same('540', 540), true);
+t('money formatting', AS.same('$1,162.92', 1162.92), true);
+t('case and padding in a carrier', AS.same(' americo ', 'Americo'), true);
+t('but a real difference still is', AS.same(540, 990), false);
+
+console.log('10. an import never touches what All Star cannot know');
+/* Commission is priced by the comp guide from the contract level; carrier
+   debt, beneficiaries, SSN and banking are the hub's alone. */
+['com', 'comBalance', 'cbAmount', 'beneficiaries', 'ssn', 'bank'].forEach(function (f) {
+  t('`' + f + '` is not an importable field', AS.FIELDS.indexOf(f), -1);
+});
+deals = [{ id: 'd1', allstarId: 'as-1', client: 'Ann Lee', ap: 540, status: 'Issued', com: 123 }];
+p = AS.plan({ records: [rec({ annual_premium: 540 })], deals });
+t('and a record cannot reach one', p.fill.length ? ('com' in p.fill[0].fields) : false, false);
+
+console.log('11. the five real records against the five real deals');
+const real = [
+  { id: 'a1', client_name: 'catherine howell', annual_premium: 1162.92, sale_status: 'sale',
+    submit_date: '2026-12-11', issue_date: '2026-12-16',
+    selected_quote: { carrier: 'Americo', policy_type: 'Whole Life' } },
+  { id: 'a2', client_name: 'Shelly', annual_premium: 10200, sale_status: 'sale',
+    submit_date: '2026-10-13', issue_date: '2026-10-15',
+    selected_quote: { carrier: 'Transamerica', policy_type: 'IUL', coverage: '480000', premium: '850' } },
+  { id: 'a3', client_name: 'jermaine cotton', annual_premium: 2400, sale_status: 'sale',
+    submit_date: '2026-10-23', issue_date: '2026-10-23',
+    selected_quote: { carrier: 'Americo', policy_type: 'Whole Life' } },
+  { id: 'a4', client_name: 'Franklin Walker Jr', annual_premium: 540, sale_status: 'sale',
+    submit_date: '2026-12-02', issue_date: null,
+    selected_quote: { carrier: 'Americo', policy_type: 'Whole Life' } },
+  { id: 'a5', client_name: 'Kimberley kelley', annual_premium: 990, sale_status: 'sale',
+    submit_date: '2026-12-15', issue_date: null,
+    selected_quote: { carrier: 'Ethos', policy_type: 'Whole Life' } }
+];
+const book = [
+  { id: 'h1', client: 'Catherine Howell', ap: 1162.92, carrier: 'Americo', status: 'Issued', issuedDate: '2027-01-13' },
+  { id: 'h2', client: 'Shelly Smith',     ap: 10200,   carrier: 'Transamerica', status: 'Issued', issuedDate: '2026-10-15' },
+  { id: 'h3', client: 'jermaine cotton',  ap: 2400,    carrier: 'americo', status: 'Declined', issuedDate: '2026-10-23' },
+  { id: 'h4', client: 'Franklin martell walker Jr', ap: 540, carrier: 'Americo', status: 'Issued', issuedDate: '2026-12-16' },
+  { id: 'h5', client: 'Kimberley Kelley', ap: 990,     carrier: 'Ethos', status: 'Issued', issuedDate: '2026-12-16' }
+];
+p = AS.plan({ records: real, deals: book });
+t('nothing is invented', p.create.map(c => c.client), []);
+/* Shelly and Franklin match on name; the other three differ ("Shelly" vs
+   "Shelly Smith" matches on nothing but premium, which is why premium is half
+   the key). */
+t('all five link', p.linked, 5);
+t('Jermaine is silent, as agreed',
+  p.flags.filter(f => f.client.toLowerCase().includes('jermaine')).length, 0);
+t("Catherine's issue date is the real conflict",
+  p.flags.filter(f => f.field === 'issuedDate').map(f => [f.hub, f.allstar]),
+  [['2027-01-13', '2026-12-16']]);
+t('and the two All Star has not issued yet are flagged on status',
+  p.flags.filter(f => f.field === 'status').length, 2);
+
+console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
+process.exit(fail ? 1 : 0);
