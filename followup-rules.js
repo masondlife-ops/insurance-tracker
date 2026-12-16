@@ -168,7 +168,8 @@
         if (!when) return;
         out.push({ id: autoId(r.id, d.id), date: when, type: r.name,
                    client: d.client || "", note: what, done: false,
-                   auto: true, far: ruleReach(r) >= 180 });
+                   auto: true, from: (r.from === "written" ? "written" : "effective"),
+                   far: ruleReach(r) >= 180 });
       });
     });
     return out;

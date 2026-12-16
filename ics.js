@@ -123,7 +123,14 @@
 
       var desc = [];
       if (e.note) desc.push(e.note);
-      if (e.auto) desc.push("Scheduled automatically from the policy's effective date.");
+      /* Name the date it was counted from, not "effective" for everything --
+         the packet counts from the day the policy was written, and saying
+         otherwise sends you looking for an issue date that explains nothing. */
+      if (e.auto) {
+        desc.push(e.from === "written"
+          ? "Scheduled automatically from the day the policy was written."
+          : "Scheduled automatically from the policy's effective date.");
+      }
       desc.push("Tick it off in the hub: https://" + HOST + "/dashboard.html");
 
       body.push("BEGIN:VEVENT");

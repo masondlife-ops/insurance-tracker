@@ -36,6 +36,15 @@ t('ending the next day, since the end is exclusive', lines.includes('DTEND;VALUE
 t('titled so you know it in a month view', lines.find(l => l.startsWith('SUMMARY:')), 'SUMMARY:Policy packet — Jane Smith');
 t('the policy is in the description', out.includes('Foresters · PlanRight'), true);
 t('and it says it was automatic', out.includes('Scheduled automatically'), true);
+/* ICS folds at 75 octets, so these phrases are split across lines with a
+   CRLF and a leading space. Unfold before looking for them. */
+const unfold = s => s.replace(/\r\n /g, '');
+t('an effective-dated one says so',
+  unfold(out).includes("from the policy's effective date"), true);
+t('a written-dated one says THAT instead',
+  unfold(ICS.build({ now: NOW, events: [{ id: 'w1', date: '2026-12-29', type: 'Policy packet',
+                                         client: 'C', auto: true, from: 'written' }] }))
+    .includes('from the day the policy was written'), true);
 t('it does not make you look busy', lines.includes('TRANSP:TRANSPARENT'), true);
 t('stamped with the read time', lines.includes('DTSTAMP:20261204T173000Z'), true);
 
