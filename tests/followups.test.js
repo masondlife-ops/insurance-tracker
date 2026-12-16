@@ -156,8 +156,29 @@ t('written date as a fallback', effectiveDate({ date: '2026-10-01' }), '2026-10-
 deals = [{ id: 'd9', status: 'Issued', type: 'IUL' }];
 t('no date at all schedules nothing', autoEvents().length, 0);
 
+console.log('10b. which date a rule counts from');
+/* A packet is paperwork you send once the policy is WRITTEN. Dating it off
+   the issue date pushed a policy entered today but issuing in a fortnight a
+   fortnight further out, and made two policies written two weeks apart land
+   on the same day because they issued together. Found 2026-12-16. */
+const written = FR.BUILTIN.filter(r => r.id === 'packet')[0];
+const effRule = FR.BUILTIN.filter(r => r.id === 'review')[0];
+const bothDates = { date: '2026-12-15', issuedDate: '2026-12-16' };
+t('the packet counts from the written date', FR.startFor(written, bothDates), '2026-12-15');
+t('the review counts from the effective date', FR.startFor(effRule, bothDates), '2026-12-16');
+t('a rule with no `from` is unchanged', FR.startFor({ id: 'x' }, bothDates), '2026-12-16');
+t('written falls back when there is no written date',
+  FR.startFor(written, { issuedDate: '2026-12-16' }), '2026-12-16');
+
+deals = [{ id: 'dw', status: 'Issued', client: 'C', date: '2026-12-15', issuedDate: '2026-12-30' }];
+stored = {};
+t('a packet 14 days on is dated off the entry, not the issue',
+  autoEvents().filter(e => e.id === 'auto:packet:dw').map(e => e.date), ['2026-12-29']);
+
 console.log('11. how a rule reads back to you');
 t('plural', ruleWhen({ after: 14, unit: 'days' }), '14 days after the policy takes effect');
+t('and it says so when it counts from the written date',
+  ruleWhen({ after: 14, unit: 'days', from: 'written' }), '14 days after the policy is written');
 t('singular', ruleWhen({ after: 1, unit: 'years' }), '1 year after the policy takes effect');
 t('months', ruleWhen({ after: 6, unit: 'months' }), '6 months after the policy takes effect');
 

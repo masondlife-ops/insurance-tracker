@@ -26,10 +26,24 @@
      already ticked or edited was saved under auto:packet:<deal>, and changing
      the id would orphan that record and bring the follow-up back from the
      dead. */
+  /* `from` is which of the deal's two dates a rule counts off:
+
+       "written"   the day the policy was entered (d.date)
+       "effective" the day it went in force (d.issuedDate, falling back to d.date)
+
+     The packet is paperwork you send once you have WRITTEN the policy, so it
+     counts from the written date. Dated off the issue date instead, a policy
+     entered today but issuing in a fortnight pushed its packet a fortnight
+     further out, and two policies written two weeks apart landed on one day
+     because they happened to issue together.
+
+     The review is the policy's anniversary, so that one does stay on the
+     effective date. Anything absent means "effective", which is what every
+     rule did before this field existed. */
   var BUILTIN = [
-    { id: "packet", name: "Policy packet", after: 14, unit: "days",  only: "",    on: true, builtin: true },
+    { id: "packet", name: "Policy packet", after: 14, unit: "days",  only: "",    on: true, from: "written",   builtin: true },
     // Indexed only -- a plain UL does not get one.
-    { id: "review", name: "Yearly review", after: 1,  unit: "years", only: "IUL", on: true, builtin: true }
+    { id: "review", name: "Yearly review", after: 1,  unit: "years", only: "IUL", on: true, from: "effective", builtin: true }
   ];
 
   function cloneBuiltin() {
@@ -48,6 +62,13 @@
   function autoId(kind, dealId) { return "auto:" + kind + ":" + dealId; }
 
   function effectiveDate(d) { return d.issuedDate || d.date || ""; }
+  function writtenDate(d) { return d.date || d.issuedDate || ""; }
+
+  /* Which date this rule counts from. Unknown or missing values fall back to
+     the effective date, so an older stored rule keeps behaving as it did. */
+  function startFor(rule, d) {
+    return (rule && rule.from === "written") ? writtenDate(d) : effectiveDate(d);
+  }
 
   /* Midday, deliberately: dates here are calendar days, and parsing them at
      midnight UTC lands on the previous day for anyone west of Greenwich. */
@@ -104,7 +125,12 @@
   function ruleWhen(r) {
     var n = Math.round(Number(r.after) || 0);
     var u = r.unit === "years" ? "year" : r.unit === "months" ? "month" : "day";
-    return n + " " + u + (n === 1 ? "" : "s") + " after the policy takes effect";
+    /* Say which date it counts from, or the line is a quiet lie on any rule
+       that does not use the effective date. */
+    var anchor = (r && r.from === "written")
+      ? " after the policy is written"
+      : " after the policy takes effect";
+    return n + " " + u + (n === 1 ? "" : "s") + anchor;
   }
 
   /* The whole point of the file.
@@ -130,14 +156,15 @@
     var out = [];
     (opts.deals || []).forEach(function (d) {
       if (d.status === "Declined" || d.status === "Cancelled") return;
-      var eff = effectiveDate(d);
-      if (!eff) return;
+      if (!effectiveDate(d) && !writtenDate(d)) return;
       var what = [d.carrier, d.policy].filter(Boolean).join(" · ");
       var type = typeOf(d);
 
       live.forEach(function (r) {
         if (r.only && type !== r.only) return;
-        var when = applyRule(r, eff);
+        var start = startFor(r, d);
+        if (!start) return;
+        var when = applyRule(r, start);
         if (!when) return;
         out.push({ id: autoId(r.id, d.id), date: when, type: r.name,
                    client: d.client || "", note: what, done: false,
@@ -200,6 +227,8 @@
     normalize: normalize,
     autoId: autoId,
     effectiveDate: effectiveDate,
+    writtenDate: writtenDate,
+    startFor: startFor,
     addDays: addDays,
     addMonths: addMonths,
     addYears: addYears,
