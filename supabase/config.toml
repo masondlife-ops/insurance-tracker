@@ -1,0 +1,21 @@
+# Written 2026-12-16, when allstar-import was added.
+#
+# Both functions are spelled out here on purpose. They want OPPOSITE things
+# from the gateway, and leaving either to a default is how one of them quietly
+# changes behaviour on a CLI upgrade.
+#
+#   calendar       is subscribed to by Google, Apple and Outlook, none of which
+#                  can sign in. Its credential is the random token in the URL,
+#                  checked in its own code. It must stay reachable without a
+#                  JWT or every subscription breaks.
+#
+#   allstar-import reads one agent's book out of the agency's tracker and their
+#                  deals out of this database. It must NEVER be callable
+#                  without a verified session -- the signed-in agent is the
+#                  only thing that decides whose data it touches.
+
+[functions.calendar]
+verify_jwt = false
+
+[functions.allstar-import]
+verify_jwt = true
