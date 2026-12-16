@@ -37,9 +37,10 @@ function makeCloud(initial) {
 }
 
 /* A fresh copy of the module with its own localStorage, i.e. its own device. */
-function makeDevice(localPrefs) {
+function makeDevice(localPrefs, owner) {
   const store = {};
   if (localPrefs) store['agentHub.prefs.v1'] = JSON.stringify(localPrefs);
+  if (owner) store['agentHub.prefs.owner.v1'] = owner;
   globalThis.localStorage = {
     getItem: k => (k in store ? store[k] : null),
     setItem: (k, v) => { store[k] = String(v); },
@@ -139,6 +140,47 @@ function makeDevice(localPrefs) {
   const before = cloud.writes;
   laptop.flush(); await settle();
   t('no pointless write', cloud.writes, before);
+
+  console.log('9. a second account on the same browser');
+  /* The real one, found on 2026-12-15. localStorage is per-browser, so signing
+     into another account inherits the first account's prefs -- token included.
+     Both accounts then matched one token and the feed, which refuses to guess
+     between two, served 404 to BOTH. */
+  cloud = makeCloud(null);                                   // account B, brand new
+  laptop = makeDevice({ theme: 'dark', calendarToken: 'A-TOKEN' }, 'userA');
+  await laptop.attachCloud(cloud.client, 'userB');
+  laptop.set('contractLevel', '80');                          // something ordinary
+  laptop.flush(); await settle();
+  t('B does not inherit A\'s token', cloud.data && cloud.data.calendarToken, undefined);
+  t('and B is not shown it either', laptop.get('calendarToken'), undefined);
+  t('ordinary prefs still carry over', cloud.data.theme, 'dark');
+  t('and what B set is saved', cloud.data.contractLevel, '80');
+
+  console.log('10. ...even when B already has a token of its own');
+  cloud = makeCloud({ calendarToken: 'B-TOKEN' });
+  laptop = makeDevice({ theme: 'dark', calendarToken: 'A-TOKEN' }, 'userA');
+  await laptop.attachCloud(cloud.client, 'userB');
+  laptop.set('accent', '#123456');
+  laptop.flush(); await settle();
+  t('B keeps its own', cloud.data.calendarToken, 'B-TOKEN');
+  t('and that is what B sees', laptop.get('calendarToken'), 'B-TOKEN');
+
+  console.log('11. the same account on the same browser is untouched');
+  /* The guard keys off a DIFFERENT owner, so none of this may change. */
+  cloud = makeCloud(null);
+  laptop = makeDevice({ theme: 'dark', calendarToken: 'MINE' }, 'userA');
+  await laptop.attachCloud(cloud.client, 'userA');
+  laptop.set('accent', '#abc');
+  laptop.flush(); await settle();
+  t('an offline-minted token still reaches its own account', cloud.data.calendarToken, 'MINE');
+
+  console.log('12. minting a link on a fresh account still works');
+  cloud = makeCloud({ theme: 'dark' });
+  laptop = makeDevice({ theme: 'dark' }, 'userB');
+  await laptop.attachCloud(cloud.client, 'userB');
+  laptop.set('calendarToken', 'NEWLY-MINTED');
+  laptop.flush(); await settle();
+  t('an explicit set always goes up', cloud.data.calendarToken, 'NEWLY-MINTED');
 
   console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
   process.exit(fail ? 1 : 0);

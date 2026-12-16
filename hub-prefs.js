@@ -16,8 +16,23 @@
 
   var LOCAL_KEY  = "agentHub.prefs.v1";
   var THEME_KEY  = "agentHub.theme.v1";          // legacy: still the fast-boot cache
+  var OWNER_KEY  = "agentHub.prefs.owner.v1";    // which account the local copy is for
   var TABLE      = "user_prefs";
   var SAVE_DELAY = 800;
+
+  /* Keys that belong to ONE account and must never travel between accounts on
+     a shared browser. Everything else here is a taste -- theme, contract level
+     -- and carrying it over is a courtesy. A calendar token is not a taste: it
+     is the address that serves that agent's client names.
+
+     localStorage is per-BROWSER, so signing into a second account inherits the
+     first account's prefs object. The two "keep local-only keys" merges below
+     then handed the second account the first one's token, and the feed, seeing
+     two accounts matching one token, refused to serve EITHER of them. That is
+     not hypothetical either: it is how a live calendar went dead for eleven
+     days without a word, and it is why these keys go up only when this session
+     actually set them. */
+  var ACCOUNT_KEYS = { calendarToken: true };
 
   var prefs   = {};
   var sb      = null;
@@ -33,6 +48,11 @@
      a phone was lost minutes later by opening the hub on a laptop. */
   var ready = false;
 
+  /* Set at attach: the prefs sitting in this browser were left by a DIFFERENT
+     account. Only then are account-scoped keys withheld -- on your own account
+     a token minted offline must still find its way up. */
+  var foreignLocal = false;
+
   /* The keys this session has actually set or cleared. Only these are applied
      on a write; everything else comes from the account as it stands at that
      moment. So a key another device added after this page loaded survives,
@@ -40,6 +60,13 @@
   var touched = {};
 
   function clone(o) { try { return JSON.parse(JSON.stringify(o)); } catch (e) { return {}; } }
+
+  function ownerOf() {
+    try { return localStorage.getItem(OWNER_KEY) || ""; } catch (e) { return ""; }
+  }
+  function setOwner(uid) {
+    try { localStorage.setItem(OWNER_KEY, String(uid || "")); } catch (e) {}
+  }
 
   function readLocal() {
     try { return JSON.parse(localStorage.getItem(LOCAL_KEY)) || {}; } catch (e) { return {}; }
@@ -104,8 +131,14 @@
 
         /* Anything this device has never touched but the account does not have
            either is still ours to contribute -- a first sync from a browser
-           that has been offline. */
-        Object.keys(prefs).forEach(function (k) { if (!(k in out)) out[k] = prefs[k]; });
+           that has been offline. Account-scoped keys are the exception: an
+           account that has no token gets one only by minting it, never by
+           inheriting whatever this browser happened to be holding. */
+        Object.keys(prefs).forEach(function (k) {
+          if (k in out) return;
+          if (ACCOUNT_KEYS[k] && foreignLocal) return;
+          out[k] = prefs[k];
+        });
 
         var changed = JSON.stringify(out) !== JSON.stringify(prefs);
         prefs = clone(out);
@@ -151,14 +184,29 @@
           }
           cloudOk = true;
           var remote = (res && res.data && res.data.data) || null;
+          /* Whose prefs are sitting in this browser? If they were left by a
+             different account, its account-scoped keys are not ours to keep or
+             to show -- the calendar panel would otherwise offer another
+             agent's link as though it were yours. */
+          var foreign = !!(ownerOf() && ownerOf() !== userId);
+          foreignLocal = foreign;
           if (remote && typeof remote === "object") {
             var local = prefs;
             prefs = clone(remote);
             // Keep any local-only keys the cloud copy hasn't seen yet.
             Object.keys(local).forEach(function (k) {
-              if (!(k in prefs)) prefs[k] = local[k];
+              if (k in prefs) return;
+              if (ACCOUNT_KEYS[k] && foreign) return;
+              prefs[k] = local[k];
             });
+          } else if (foreign) {
+            Object.keys(ACCOUNT_KEYS).forEach(function (k) { delete prefs[k]; });
           }
+          if (foreign) {
+            /* and it must not be pushed up either */
+            Object.keys(ACCOUNT_KEYS).forEach(function (k) { delete touched[k]; });
+          }
+          setOwner(userId);
           writeLocal();
           mirrorTheme();
           /* Only now is this device's copy a true picture of the account, so
