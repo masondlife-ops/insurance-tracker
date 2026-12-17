@@ -252,18 +252,37 @@
       box.appendChild(ln);
     }
 
-    group("Left for you (" + (p.flags || []).length + ")", (p.flags || []).map(function (g) {
-      return (g.client || "a deal") + " — " + label(g.field) + ": hub has " +
-             (g.hub === "" || g.hub == null ? "nothing" : g.hub) +
-             ", All Star has " + (g.allstar === "" || g.allstar == null ? "nothing" : g.allstar);
-    }));
-
     wrap.appendChild(box);
+
+    /* Disagreements are not the point of this feature and they are never
+       applied. Folded away: there if you want them, out of the way if you
+       do not, which is the usual answer. */
+    if ((p.flags || []).length) {
+      var det = document.createElement("details");
+      det.style.marginTop = "10px";
+      var sum = document.createElement("summary");
+      sum.className = "hs-note";
+      sum.style.cssText = "cursor:pointer;margin-top:0";
+      sum.textContent = (p.flags || []).length + " thing" + ((p.flags || []).length === 1 ? "" : "s") +
+                        " the two disagree about (nothing is changed)";
+      det.appendChild(sum);
+      (p.flags || []).forEach(function (g) {
+        var line = el("div", null, (g.client || "a deal") + " — " + label(g.field) + ": hub has " +
+          (g.hub === "" || g.hub == null ? "nothing" : g.hub) +
+          ", All Star has " + (g.allstar === "" || g.allstar == null ? "nothing" : g.allstar));
+        line.style.cssText = "font-size:12px;color:var(--text-muted);padding:3px 0;" +
+                             "border-bottom:1px solid var(--border);";
+        det.appendChild(line);
+      });
+      wrap.appendChild(det);
+    }
 
     if ((p.create || []).length || (p.fill || []).length) {
       var act = el("div", "hs-row");
       act.style.marginTop = "10px";
-      var btn = el("button", "btn small", "Apply the additions");
+      var n = (p.create || []).length;
+      var btn = el("button", "btn small",
+        n ? ("Add " + n + " deal" + (n === 1 ? "" : "s") + " to the hub") : "Apply");
       btn.type = "button";
       btn.onclick = apply;
       act.appendChild(btn);
@@ -274,12 +293,7 @@
       wrap.appendChild(act);
     }
 
-    if ((p.flags || []).length) {
-      wrap.appendChild(el("div", "hs-note",
-        "The disagreements are not applied by Apply, or by anything else. The hub's value stays. " +
-        "Chargebacks and cancellations are not kept in All Star at all, so those deals are left " +
-        "out of this list entirely rather than disagreeing with you every month."));
-    }
+
   }
 
   function render(wrap) {
@@ -342,11 +356,19 @@
     } else {
       wrap.appendChild(el("div", "hs-note",
         "Connected" + (state.when ? " since " + state.when : "") +
-        ". The token is stored where this page cannot read it back."));
+        ". Deals you enter in All Star turn up here."));
+
+      /* Look as soon as the panel opens, once per page load. Pressing a
+         button to find out whether there is anything to find out is the
+         kind of step that stops a feature being used. */
+      if (!state.looked && !state.plan && state.busy !== "checking") {
+        state.looked = true;
+        setTimeout(check, 0);
+      }
 
       var act2 = el("div", "hs-row");
       act2.style.marginTop = "10px";
-      var go = el("button", "btn small", state.busy === "checking" ? "Reading…" : "Check for new deals");
+      var go = el("button", "btn small", state.busy === "checking" ? "Reading…" : "Check again");
       go.type = "button";
       go.disabled = state.busy === "checking";
       go.onclick = check;
