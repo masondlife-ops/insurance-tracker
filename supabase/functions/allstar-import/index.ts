@@ -134,6 +134,26 @@ Deno.serve(async (req: Request) => {
     const deals = await dealsFor(userId);
 
     const plan = Map_.plan({ records: records, deals: deals });
+
+    /* All Star does not return which product was picked, only the comp rate
+       that product earns at this agent's level -- and that is on the full
+       record, not the list. Fetch it for the records about to become new
+       deals, so the hub can name the product from its own comp guide. Only
+       for new deals: an existing one keeps whatever the agent put there.
+
+       Capped, and failures are swallowed. A missing rate costs a blank
+       product on one deal; refusing the whole import over it would cost the
+       deal. */
+    const MAX_DETAIL = 25;
+    await Promise.all(plan.create.slice(0, MAX_DETAIL).map(async (m: any) => {
+      if (!m.allstarId) return;
+      try {
+        const full = await Fetch_.getOne(post, m.allstarId, 900);
+        if (full && full.product_comp_pct != null) m.compPct = full.product_comp_pct;
+        if (full && full.advance_type) m.advanceType = full.advance_type;
+      } catch (_e) { /* leave compPct unset; the product stays blank */ }
+    }));
+
     return json(200, {
       connected: true,
       counts: { records: records.length, deals: deals.length },

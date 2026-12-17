@@ -54,6 +54,17 @@
   };
   function label(f) { return LABEL[f] || f; }
 
+  /* All Star reports the comp rate its chosen product earns, never the
+     product. The comp guide maps the other way, so the rate names it. NEW
+     DEALS ONLY -- see allstar-product.js for why a blank on an existing deal
+     is not an invitation. Ambiguous or unknown leaves it blank. */
+  function productFor(m) {
+    if (!global.AllStarProduct || !m || m.policy) return m && m.policy || "";
+    var level = global.HubContract ? HubContract.get() : null;
+    if (level == null || level === "") return "";
+    return AllStarProduct.fromPage(level, m.carrier, m.compPct, global) || "";
+  }
+
   function money(n) {
     var v = Number(n);
     if (!isFinite(v) || !v) return "";
@@ -178,7 +189,7 @@
         s.deals.push({
           id: HubStore.uid(),
           allstarId: m.allstarId || "",
-          client: m.client || "", carrier: m.carrier || "", policy: m.policy || "",
+          client: m.client || "", carrier: m.carrier || "", policy: productFor(m),
           type: m.type || "", ap: m.ap || "", monthly: m.monthly || "", face: m.face || "",
           com: "", comBalance: "", lead: "",
           status: m.status || "Submitted",
@@ -226,7 +237,9 @@
     }
 
     group("New deals (" + (p.create || []).length + ")", (p.create || []).map(function (m) {
+      var prod = productFor(m);
       return (m.client || "unnamed") + " — " + (m.carrier || "no carrier") +
+             (prod ? ", " + prod : "") +
              (m.ap ? ", " + money(m.ap) + " AP" : "") + (m.date ? ", " + m.date : "");
     }));
 

@@ -113,6 +113,15 @@
     return next(null);
   }
 
+  /* One full record. clients.list does not carry product_comp_pct or the
+     advance type -- only clients.get does -- so this is fetched for records
+     that are about to become new deals, and for nothing else. */
+  function getOne(post, clientId, id) {
+    return post(rpc("tools/call", { name: "clients.get", arguments: { client_id: clientId } }, id))
+      .then(unwrap)
+      .then(function (r) { return (r && r.client) || null; });
+  }
+
   /* The handshake. Their server answers tools/call without it, but the spec
      says to initialize and a server is entitled to start enforcing that. */
   function hello(post) {
@@ -131,6 +140,7 @@
     unwrap: unwrap,
     listPage: listPage,
     listAll: listAll,
+    getOne: getOne,
     hello: hello
   };
 
