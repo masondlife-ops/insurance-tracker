@@ -183,7 +183,9 @@
         });
       });
 
-      if (Object.keys(fills).length) out.fill.push({ dealId: deal.id, fields: fills });
+      if (Object.keys(fills).length) {
+        out.fill.push({ dealId: deal.id, client: deal.client || mapped.client, fields: fills });
+      }
     });
 
     return out;
