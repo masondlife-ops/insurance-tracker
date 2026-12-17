@@ -164,5 +164,21 @@ t("Catherine's issue date is the real conflict",
 t('and the two All Star has not issued yet are flagged on status',
   p.flags.filter(f => f.field === 'status').length, 2);
 
+console.log('12. the client name is never news');
+/* nameFits links "Shelly" to "Shelly Smith" on purpose. Flagging that same
+   difference afterwards contradicts the match that was just made, and buries
+   the real disagreements under one row per differently-typed name. */
+{
+  const deals = [{ id: 'd1', client: 'Shelly Smith', ap: 1200, carrier: 'Americo', status: 'Issued', date: '2026-10-15' }];
+  const recs = [{ id: 'r1', client_name: 'Shelly', annual_premium: 1200, sale_status: 'sale',
+                  submit_date: '2026-10-15', issue_date: '', selected_quote: { carrier: 'Americo' } }];
+  const got = AS.plan({ records: recs, deals: deals });
+  t('it still links them', got.linked, 1);
+  t('nothing is created', got.create.length, 0);
+  t('and the name is not flagged', got.flags.filter(f => f.field === 'client').length, 0);
+  t('nor quietly overwritten', 'client' in ((got.fill[0] || {}).fields || {}), false);
+  t('client is not a field this can touch at all', AS.FIELDS.indexOf('client'), -1);
+}
+
 console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
 process.exit(fail ? 1 : 0);

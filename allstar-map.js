@@ -36,7 +36,13 @@
   /* Fields an import is allowed to touch at all. Deliberately short: no
      commission (the hub prices that itself from the comp guide), no carrier
      debt, no beneficiaries, nothing sensitive. */
-  var FIELDS = ["client", "carrier", "type", "ap", "monthly", "face", "date", "issuedDate", "status"];
+  /* client is deliberately NOT here. nameFits links "Shelly" to "Shelly Smith"
+     on purpose -- that is what stops a first import duplicating the whole
+     book. Having linked them, reporting the difference as a disagreement
+     contradicts the decision that was just made, and a name is the field most
+     likely to differ harmlessly between two systems. The hub's spelling
+     stands; All Star's is not news. */
+  var FIELDS = ["carrier", "type", "ap", "monthly", "face", "date", "issuedDate", "status"];
 
   function isTerminal(s) { return TERMINAL.indexOf(String(s || "")) >= 0; }
 

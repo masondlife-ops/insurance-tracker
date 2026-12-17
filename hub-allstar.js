@@ -157,12 +157,17 @@
     var plan = state.plan;
     if (!plan || !global.HubStore) return;
     var created = (plan.create || []).length, filled = 0;
-    (plan.fill || []).forEach(function (f) { filled += Object.keys(f.fields || {}).length; });
+    /* Counted the way the list shows it: the link id is not a field the
+       agent left blank, so it is not one of the changes being approved. */
+    (plan.fill || []).forEach(function (f) {
+      Object.keys(f.fields || {}).forEach(function (k) { if (k !== "allstarId") filled++; });
+    });
 
     if (!global.confirm(
       "Apply this?\n\n" +
       created + " new deal" + (created === 1 ? "" : "s") + " added\n" +
       filled + " blank field" + (filled === 1 ? "" : "s") + " filled\n" +
+      (plan.linked ? plan.linked + " deal" + (plan.linked === 1 ? "" : "s") + " linked to All Star\n" : "") +
       (plan.flags || []).length + " disagreement" + ((plan.flags || []).length === 1 ? "" : "s") +
       " left alone\n\nNothing already in the hub is overwritten.")) return;
 
@@ -225,9 +230,27 @@
              (m.ap ? ", " + money(m.ap) + " AP" : "") + (m.date ? ", " + m.date : "");
     }));
 
-    group("Blanks filled (" + (p.fill || []).length + ")", (p.fill || []).map(function (f) {
-      return (f.client || "a deal") + " — " + Object.keys(f.fields || {}).map(label).join(", ");
+    /* allstarId is the link id, not a field anybody typed or cares about.
+       Writing it is what makes the NEXT import match by id instead of by
+       name, so it is applied -- but it belongs in a one-line count, not as a
+       row per deal in a list of changes to review. */
+    var realFills = (p.fill || []).map(function (f) {
+      var keys = Object.keys(f.fields || {}).filter(function (k) { return k !== "allstarId"; });
+      return { client: f.client, keys: keys };
+    }).filter(function (f) { return f.keys.length; });
+
+    group("Blanks filled (" + realFills.length + ")", realFills.map(function (f) {
+      return (f.client || "a deal") + " — " + f.keys.map(label).join(", ");
     }));
+
+    if (p.linked) {
+      var ln = el("div", "hs-note",
+        p.linked + (p.linked === 1 ? " deal is" : " deals are") +
+        " being linked to their All Star record, so later checks match on the " +
+        "record itself rather than on the client's name.");
+      ln.style.marginTop = "8px";
+      box.appendChild(ln);
+    }
 
     group("Left for you (" + (p.flags || []).length + ")", (p.flags || []).map(function (g) {
       return (g.client || "a deal") + " — " + label(g.field) + ": hub has " +
