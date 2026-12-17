@@ -222,8 +222,16 @@
       });
     });
 
+    var linked = plan.linked || 0;
     state.plan = null;
-    say("Applied. " + created + " added, " + filled + " filled in.");
+
+    /* "0 added, 0 filled in" after linking five deals is a daft thing to
+       say. Report what actually happened. */
+    var said = [];
+    if (created) said.push(created + " deal" + (created === 1 ? "" : "s") + " added");
+    if (filled)  said.push(filled + " blank" + (filled === 1 ? "" : "s") + " filled");
+    if (linked)  said.push(linked + " linked to All Star");
+    say(said.length ? ("Done — " + said.join(", ") + ".") : "Nothing needed changing.");
   }
 
   /* ---- what it looks like ------------------------------------------------ */
