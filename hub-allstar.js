@@ -6,9 +6,10 @@
 
    THREE THINGS THIS IS CAREFUL ABOUT
 
-   1. The token goes in and never comes back. It is written to allstar_tokens,
-      a table with no select policy, so this page cannot read it again -- not
-      even the one it just wrote. All it can ask is whether a row exists. That
+   1. The token goes in and never comes back. This page has NO privilege on
+      allstar_tokens -- not select, not insert, nothing. It writes through
+      allstar_token_set(), which takes the agent from auth.uid() itself, and
+      it can only ask whether a row exists, never read one. That
       means there is no "show my token" and no way to repair a half-typed one:
       you paste a fresh one. That is the correct repair anyway, and it is the
       price of the token not being stealable from a browser.
@@ -91,11 +92,11 @@
     if (!c || !u) return say("Sign in first.", true);
 
     state.busy = "saving"; say("");
-    /* returning minimal on purpose: an upsert that asked for the row back
-       would need a select policy, which is exactly what must not exist. */
-    c.from("allstar_tokens")
-      .upsert({ user_id: u.id, token: token, updated_at: new Date().toISOString() },
-              { onConflict: "user_id", returning: "minimal" })
+    /* Through a function, not the table. The page has no privilege on
+       allstar_tokens at all -- not select, not insert. allstar_token_set
+       takes the agent from auth.uid() itself, so there is no user id to pass
+       and none to get wrong. */
+    c.rpc("allstar_token_set", { p_token: token })
       .then(function (res) {
         state.busy = "";
         if (res && res.error) return say("That would not save: " + res.error.message, true);
@@ -113,7 +114,7 @@
     if (!c || !u) return;
     if (!global.confirm("Disconnect All Star?\n\nThe saved token is deleted. Nothing in the hub " +
                         "changes and no deals are removed. You can reconnect with a new token.")) return;
-    c.from("allstar_tokens").delete().eq("user_id", u.id).then(function (res) {
+    c.rpc("allstar_token_clear").then(function (res) {
       if (res && res.error) return say("Could not disconnect: " + res.error.message, true);
       state.connected = false; state.plan = null; state.when = "";
       say("Disconnected.");

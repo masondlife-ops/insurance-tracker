@@ -86,17 +86,91 @@ revoke all on function public.allstar_token_status() from public, anon;
 grant execute on function public.allstar_token_status() to authenticated;
 
 -- ---------------------------------------------------------------------------
--- A second lock on the same door.
+-- A note on the table-level grants, so nobody tries this again.
 --
 -- Supabase grants select on every new table in public to anon and
--- authenticated. For user_prefs and pnl_state that is correct -- a page has to
--- read its own rows. This table is write-only by design, so the grant buys
--- nothing, and taking it away means RLS is no longer the ONLY thing standing
--- between a signed-in page and a token. If row level security were ever
--- switched off here, or a select policy added without thinking it through,
--- the tokens would still be unreadable.
+-- authenticated. It is tempting to revoke it here, since this table is
+-- write-only by design: then RLS would not be the ONLY thing between a
+-- signed-in page and a token.
 --
--- Insert, update and delete are untouched, so the panel still works. The Edge
--- Function reads on the service role, which is not affected.
+-- It does not work. Tried on 2026-12-16, both table-wide and as a
+-- column-level grant on user_id alone. The panel saves with an upsert, and
+-- PostgREST wraps a write in a CTE with RETURNING, so the statement needs
+-- more select on this table than the conflict-target column. Connect failed
+-- with "permission denied for table allstar_tokens" both times -- while
+-- has_table_privilege still reported insert and update as true, which is
+-- what made it look fine. A privilege bit is not a working statement.
+--
+-- So the lock is RLS, and RLS alone: no select policy, therefore no rows,
+-- for anyone holding a user session. That is sufficient and it has worked
+-- from the start. anon is left revoked because it has no path here at all --
+-- the panel only runs for a signed-in agent, and auth.uid() is null for anon.
 -- ---------------------------------------------------------------------------
-revoke select on public.allstar_tokens from anon, authenticated;
+revoke select on public.allstar_tokens from anon;
+grant  select on public.allstar_tokens to authenticated;
+
+-- ===========================================================================
+-- Writing the token: through functions, not the table.
+--
+-- Added 2026-12-16 after the direct upsert from the page refused to work.
+-- The page sent a correct-looking row and PostgREST answered 403, "new row
+-- violates row-level security policy", on a with-check that should have
+-- passed. Rather than keep guessing at how PostgREST composes an upsert
+-- against RLS and grants, the page stops writing to the table.
+--
+-- These two do the writing. Being security definer they are not subject to
+-- the policies, and being hard-wired to auth.uid() they cannot write anyone
+-- else's row -- there is no user id argument to pass, so there is nothing to
+-- tamper with. That is the same shape as allstar_token_status() above, and
+-- the same reason.
+--
+-- The real prize: with the page no longer touching the table, every table
+-- privilege can come off both browser roles. The second lock I wanted
+-- earlier now costs nothing, because nothing in a browser needs it.
+-- ===========================================================================
+
+create or replace function public.allstar_token_set(p_token text)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'not signed in';
+  end if;
+  if coalesce(btrim(p_token), '') = '' then
+    raise exception 'no token given';
+  end if;
+
+  insert into public.allstar_tokens (user_id, token, updated_at)
+  values (auth.uid(), btrim(p_token), now())
+  on conflict (user_id) do update
+    set token = excluded.token, updated_at = now();
+end;
+$$;
+
+create or replace function public.allstar_token_clear()
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'not signed in';
+  end if;
+  delete from public.allstar_tokens where user_id = auth.uid();
+end;
+$$;
+
+revoke all on function public.allstar_token_set(text) from public, anon;
+revoke all on function public.allstar_token_clear()  from public, anon;
+grant execute on function public.allstar_token_set(text) to authenticated;
+grant execute on function public.allstar_token_clear()  to authenticated;
+
+-- Nothing in a browser touches this table now. Take every privilege off both
+-- browser roles: no select, no insert, no update, no delete. The policies
+-- above stay as a second statement of the same intent, but the grants are now
+-- the outer lock, and this time nothing legitimate depends on them.
+revoke all on public.allstar_tokens from anon, authenticated;
