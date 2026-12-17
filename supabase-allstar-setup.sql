@@ -84,3 +84,19 @@ $$;
 
 revoke all on function public.allstar_token_status() from public, anon;
 grant execute on function public.allstar_token_status() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- A second lock on the same door.
+--
+-- Supabase grants select on every new table in public to anon and
+-- authenticated. For user_prefs and pnl_state that is correct -- a page has to
+-- read its own rows. This table is write-only by design, so the grant buys
+-- nothing, and taking it away means RLS is no longer the ONLY thing standing
+-- between a signed-in page and a token. If row level security were ever
+-- switched off here, or a select policy added without thinking it through,
+-- the tokens would still be unreadable.
+--
+-- Insert, update and delete are untouched, so the panel still works. The Edge
+-- Function reads on the service role, which is not affected.
+-- ---------------------------------------------------------------------------
+revoke select on public.allstar_tokens from anon, authenticated;
