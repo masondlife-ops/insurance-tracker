@@ -15,12 +15,14 @@
       price of the token not being stealable from a browser.
 
    2. Nothing is applied until you have read it. The import returns a plan --
-      what it would create, what blanks it would fill, what disagrees -- and
-      stops there. You press Apply or you do not.
+      what it would create, what blanks it would fill -- and stops there. You
+      press Apply or you do not.
 
    3. The hub wins, always. An import may add a deal the hub has never seen and
       may fill a field left blank. It may never change a value already there.
-      Anything that disagrees is listed for you to look at. Your chargebacks,
+      Where the two disagree the hub simply wins, silently -- the plan still
+      carries those, but they are not shown, because a list nothing can act on
+      is not worth the room. Your chargebacks,
       cancellations, commissions and carrier debt are not in All Star at all,
       and an import that could reach them would undo real work.
 
@@ -153,8 +155,19 @@
       state.busy = "";
       if (!r.ok) return say((r.body && r.body.error) || "The import could not be read.", true);
       state.plan = r.body;
-      var n = (r.body.create || []).length, f = (r.body.fill || []).length, g = (r.body.flags || []).length;
-      if (!n && !f && !g) return say("Nothing to do -- all " + r.body.counts.records + " match what the hub already has.");
+      var n = (r.body.create || []).length;
+      /* Only the link ids? That is not something to report as work. Flags are
+         deliberately not counted here: they are not shown, so a run carrying
+         nothing but flags has nothing to show, and must still say so rather
+         than render an empty panel. */
+      var f = 0;
+      (r.body.fill || []).forEach(function (x) {
+        Object.keys(x.fields || {}).forEach(function (k) { if (k !== "allstarId") f++; });
+      });
+      if (!n && !f) {
+        return say("Nothing new — all " + r.body.counts.records +
+                   " of your All Star deals are already in the hub.");
+      }
       say("");
     }, function (e) {
       state.busy = "";
@@ -179,8 +192,7 @@
       created + " new deal" + (created === 1 ? "" : "s") + " added\n" +
       filled + " blank field" + (filled === 1 ? "" : "s") + " filled\n" +
       (plan.linked ? plan.linked + " deal" + (plan.linked === 1 ? "" : "s") + " linked to All Star\n" : "") +
-      (plan.flags || []).length + " disagreement" + ((plan.flags || []).length === 1 ? "" : "s") +
-      " left alone\n\nNothing already in the hub is overwritten.")) return;
+      "\nNothing already in the hub is changed.")) return;
 
     HubStore.commit(function (s) {
       s.deals = s.deals || [];
@@ -256,46 +268,29 @@
       return (f.client || "a deal") + " — " + f.keys.map(label).join(", ");
     }));
 
-    if (p.linked) {
-      var ln = el("div", "hs-note",
-        p.linked + (p.linked === 1 ? " deal is" : " deals are") +
-        " being linked to their All Star record, so later checks match on the " +
-        "record itself rather than on the client's name.");
-      ln.style.marginTop = "8px";
-      box.appendChild(ln);
-    }
+
 
     wrap.appendChild(box);
 
-    /* Disagreements are not the point of this feature and they are never
-       applied. Folded away: there if you want them, out of the way if you
-       do not, which is the usual answer. */
-    if ((p.flags || []).length) {
-      var det = document.createElement("details");
-      det.style.marginTop = "10px";
-      var sum = document.createElement("summary");
-      sum.className = "hs-note";
-      sum.style.cssText = "cursor:pointer;margin-top:0";
-      sum.textContent = (p.flags || []).length + " thing" + ((p.flags || []).length === 1 ? "" : "s") +
-                        " the two disagree about (nothing is changed)";
-      det.appendChild(sum);
-      (p.flags || []).forEach(function (g) {
-        var line = el("div", null, (g.client || "a deal") + " — " + label(g.field) + ": hub has " +
-          (g.hub === "" || g.hub == null ? "nothing" : g.hub) +
-          ", All Star has " + (g.allstar === "" || g.allstar == null ? "nothing" : g.allstar));
-        line.style.cssText = "font-size:12px;color:var(--text-muted);padding:3px 0;" +
-                             "border-bottom:1px solid var(--border);";
-        det.appendChild(line);
-      });
-      wrap.appendChild(det);
-    }
+    /* Disagreements are deliberately NOT shown. They are never applied by
+       anything, so they were a list you could not act on, in a panel whose
+       job is "a deal you entered in All Star turns up here". The plan still
+       carries them if they are ever wanted again. */
 
-    if ((p.create || []).length || (p.fill || []).length) {
+    /* Link ids are worth writing -- they are what makes the next check match
+       on the record instead of the client's name -- but they are invisible,
+       so a button over an empty list has to say what it is for. It shows up
+       once and then never again, because the links persist. */
+    var linksOnly = !(p.create || []).length && !realFills.length && !!p.linked;
+
+    if ((p.create || []).length || realFills.length || linksOnly) {
       var act = el("div", "hs-row");
       act.style.marginTop = "10px";
       var n = (p.create || []).length;
       var btn = el("button", "btn small",
-        n ? ("Add " + n + " deal" + (n === 1 ? "" : "s") + " to the hub") : "Apply");
+        n ? ("Add " + n + " deal" + (n === 1 ? "" : "s") + " to the hub")
+          : (linksOnly ? ("Link " + p.linked + " deal" + (p.linked === 1 ? "" : "s") + " to All Star")
+                       : "Apply"));
       btn.type = "button";
       btn.onclick = apply;
       act.appendChild(btn);
