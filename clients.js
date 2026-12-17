@@ -58,6 +58,28 @@
     return d && d.paid ? ' <span class="paid-tick" title="Paid">\u2713</span>' : "";
   }
 
+  /* Paid and requirements are yes/no facts that change on their own, days
+     after everything else about the deal is settled. Opening a form, finding
+     two checkboxes and saving is a lot of ceremony for a fact you learn from
+     a text message, so they are toggles on the row instead.
+
+     Pressed state is carried on aria-pressed rather than a class, so it says
+     what it means to a screen reader and styles off the same attribute. */
+  function flagButtons(d) {
+    if (!d || !d.id) return "";
+    function one(flag, label, title) {
+      var on = !!d[flag];
+      /* Deliberately NOT .btn: .btn.small is more specific than .flag-btn and
+         would win on padding and font size. One class, one set of rules. */
+      return '<button type="button" class="flag-btn" ' +
+        'data-flag="' + flag + '" data-flag-deal="' + esc(d.id) + '" ' +
+        'aria-pressed="' + (on ? "true" : "false") + '" ' +
+        'title="' + esc(title) + '">' + label + "</button>";
+    }
+    return one("paid", "Paid", "Mark whether this deal has paid out") +
+           one("reqs", "Reqs", "Mark whether requirements are outstanding");
+  }
+
   function typeCell(d) {
     var t = window.PolicyType ? PolicyType.forDeal(d) : null;
     return t ? esc(t) : '<span class="muted-cell">\u2014</span>';
@@ -159,7 +181,8 @@
         '<td class="num">' + (d ? money(d.ap) : "—") + "</td>" +
         '<td class="num">' + (d ? money(d.com) : "—") + "</td>" +
         "<td>" + (d ? esc(d.status || "—") + paidTick(d) : '<span class="muted-cell">No policy yet</span>') + "</td>" +
-        '<td><button type="button" class="btn secondary small" data-edit-client="' + esc(r.client.id) + '"' +
+        '<td class="row-actions">' + flagButtons(d) +
+          '<button type="button" class="btn secondary small" data-edit-client="' + esc(r.client.id) + '"' +
           ' data-edit-row-deal="' + esc(d ? d.id : "") + '">Edit</button></td>' +
       "</tr>";
     }).join("");
@@ -242,7 +265,8 @@
         '<td class="num">' + money(d.ap) + "</td>" +
         '<td class="num">' + comCell(d, view) + "</td>" +
         "<td>" + esc(d.status || "—") + paidTick(d) + "</td>" +
-        '<td><button type="button" class="btn secondary small" data-edit-deal="' + esc(d.id) + '">Edit</button></td>' +
+        '<td class="row-actions">' + flagButtons(d) +
+          '<button type="button" class="btn secondary small" data-edit-deal="' + esc(d.id) + '">Edit</button></td>' +
       "</tr>";
     }).join("");
 
@@ -395,7 +419,8 @@
         '<div class="pb-sub">' + fmtDay(d.date) + " · " + typeCell(d) + " · " +
           esc(d.status || "—") + paidTick(d) + "</div></div>" +
         '<div class="spacer"></div>' +
-        '<button type="button" class="btn secondary small" data-edit-deal="' + esc(d.id) + '">Edit</button>' +
+        '<div class="row-actions">' + flagButtons(d) +
+        '<button type="button" class="btn secondary small" data-edit-deal="' + esc(d.id) + '">Edit</button></div>' +
       "</div>" +
       (kv ? '<dl class="kv">' + kv + "</dl>" : "") +
       (String(d.notes || "").trim()
@@ -1093,8 +1118,6 @@
     $("x-lead").value = d ? d.lead || "" : "";
     $("x-issued-date").value = d ? d.issuedDate || "" : "";
     $("x-notes").value = d ? d.notes || "" : "";
-    $("x-paid").checked = !!(d && d.paid);
-    $("x-reqs").checked = !!(d && d.reqs);
     $("x-cb-date").value = d ? d.cbDate || "" : "";
     $("x-cb-amount").value = d && d.cbAmount != null ? d.cbAmount : "";
 
@@ -1125,6 +1148,11 @@
       .some(function (id) { return String($(id).value || "").trim() !== ""; });
     if (!touched) return null;
 
+    /* The deal as it stands, for the flags the form no longer carries. */
+    var existing = dealEditingId
+      ? (state().deals || []).find(function (x) { return x.id === dealEditingId; })
+      : null;
+
     var earned = isEarnedPay();
     var adv = earned ? null : num($("x-com").value);
     var cb = $("x-status").value === "Chargeback";
@@ -1154,13 +1182,42 @@
       lead: $("x-lead").value.trim(),
       issuedDate: $("x-issued-date").value,
       notes: $("x-notes").value.trim(),
-      paid: $("x-paid").checked,
-      reqs: $("x-reqs").checked,
+      /* Paid and requirements are toggled from the deal row, not here --
+         they are one-click facts, not something worth opening a form for.
+         Carried through on save so editing a deal never silently clears
+         them. */
+      paid: !!(existing && existing.paid),
+      reqs: !!(existing && existing.reqs),
       // Blank means "the whole advance" rather than zero, so it is stored as
       // null and HubDebt falls back to the commission. An explicit 0 is kept.
       cbDate: cb ? ($("x-cb-date").value || "") : "",
       cbAmount: cb ? num($("x-cb-amount").value) : null
     };
+  }
+
+  /* Toggle one flag on one deal, from wherever its row is drawn.
+     Three views can show the same deal at once -- the book, the month table
+     and the client sheet -- so every one of them is refreshed, and every
+     button for that deal gets the new state whether or not its view redraws. */
+  function toggleFlag(dealId, flag) {
+    if (flag !== "paid" && flag !== "reqs") return;      // nothing else is togglable
+    var now = null;
+    S.commit(function (doc) {
+      var d = (doc.deals || []).find(function (x) { return x.id === dealId; });
+      if (!d) return;
+      d[flag] = !d[flag];
+      now = d[flag];
+    });
+    if (now === null) return;                            // no such deal
+
+    Array.prototype.forEach.call(
+      document.querySelectorAll('[data-flag-deal="' + (window.CSS && CSS.escape ? CSS.escape(dealId) : dealId) + '"]'),
+      function (b) {
+        if (b.getAttribute("data-flag") === flag) b.setAttribute("aria-pressed", now ? "true" : "false");
+      });
+
+    renderMonthDeals();
+    renderDetail();
   }
 
   function savePolicy(fields, existingId) {
@@ -1510,6 +1567,17 @@
     onSignedOut: function () { location.replace("pnl.html"); },
     onReady: function () { dealMonth = thisMonth(); wire(); renderBook(); openPendingDeal(); }
   });
+
+  /* Capture phase on purpose: the rows these buttons sit in open the deal
+     when clicked, and those handlers are on the containers. Catching the
+     click on the way down is what stops a toggle also opening a form. */
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target.closest && ev.target.closest("[data-flag-deal]");
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    toggleFlag(btn.getAttribute("data-flag-deal"), btn.getAttribute("data-flag"));
+  }, true);
 
   S.onChange(function () { renderBook(); openPendingDeal(); });
 
