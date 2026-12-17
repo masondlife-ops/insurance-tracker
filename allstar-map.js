@@ -42,7 +42,7 @@
      contradicts the decision that was just made, and a name is the field most
      likely to differ harmlessly between two systems. The hub's spelling
      stands; All Star's is not news. */
-  var FIELDS = ["carrier", "type", "ap", "monthly", "face", "date", "issuedDate", "status"];
+  var FIELDS = ["carrier", "policy", "type", "ap", "monthly", "face", "date", "issuedDate", "status"];
 
   function isTerminal(s) { return TERMINAL.indexOf(String(s || "")) >= 0; }
 
@@ -94,6 +94,22 @@
     return (q && typeof q === "object") ? q : {};
   }
 
+  /* The product name -- "Eagle Select 3", not "Whole Life".
+     All Star's quote screen has a product picker, but it is optional and on
+     every record seen so far it was left unset, so the quote came back with
+     carrier and policy_type only. Which key it uses when somebody DOES pick
+     one is therefore unknown. Rather than wait to find out and ship a second
+     time, take the first of the plausible spellings that turns up. Unknown
+     key means blank, which is where this field already was. */
+  var PRODUCT_KEYS = ["product", "product_name", "plan", "plan_name", "policy_name"];
+  function productOf(q) {
+    for (var i = 0; i < PRODUCT_KEYS.length; i++) {
+      var v = q[PRODUCT_KEYS[i]];
+      if (typeof v === "string" && v.trim()) return v.trim();
+    }
+    return "";
+  }
+
   /* All Star's three sale states, read into the hub's five. It has no word
      for a chargeback or a cancellation, which is the whole reason for
      TERMINAL above. */
@@ -110,6 +126,7 @@
       allstarId: (rec && rec.id) || "",
       client: (rec && rec.client_name) || "",
       carrier: q.carrier || "",
+      policy: productOf(q),
       type: q.policy_type || "",
       ap: num(rec && rec.annual_premium),
       monthly: num(q.premium),

@@ -48,7 +48,7 @@
      read by somebody deciding which one is right, not by somebody reading
      code. */
   var LABEL = {
-    client: "client", carrier: "carrier", type: "policy type",
+    client: "client", carrier: "carrier", policy: "product", type: "policy type",
     ap: "annual premium", monthly: "monthly premium", face: "face amount",
     date: "written date", issuedDate: "issue date", status: "status"
   };
@@ -178,7 +178,7 @@
         s.deals.push({
           id: HubStore.uid(),
           allstarId: m.allstarId || "",
-          client: m.client || "", carrier: m.carrier || "", policy: "",
+          client: m.client || "", carrier: m.carrier || "", policy: m.policy || "",
           type: m.type || "", ap: m.ap || "", monthly: m.monthly || "", face: m.face || "",
           com: "", comBalance: "", lead: "",
           status: m.status || "Submitted",

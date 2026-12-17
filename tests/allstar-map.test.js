@@ -180,5 +180,31 @@ console.log('12. the client name is never news');
   t('client is not a field this can touch at all', AS.FIELDS.indexOf('client'), -1);
 }
 
+console.log('13. the product name, whatever All Star ends up calling it');
+/* Their quote screen has a product picker ("Choose a product (optional)"),
+   but it was unset on every record available when this was written, so the
+   key it uses is not known. Accept the plausible spellings rather than ship
+   twice; an unknown key leaves the field blank, which is where it was. */
+{
+  const base = { carrier: 'Americo', policy_type: 'Whole Life' };
+  t('unset stays blank', AS.mapRecord({ id: 'a', client_name: 'x', selected_quote: base }).policy, '');
+  ['product', 'product_name', 'plan', 'plan_name', 'policy_name'].forEach(k => {
+    const q = Object.assign({}, base); q[k] = 'Eagle Select 3';
+    t('picked up from ' + k, AS.mapRecord({ id: 'a', client_name: 'x', selected_quote: q }).policy, 'Eagle Select 3');
+  });
+  const q2 = Object.assign({}, base, { product: '   ' });
+  t('whitespace is not a product', AS.mapRecord({ id: 'a', client_name: 'x', selected_quote: q2 }).policy, '');
+
+  /* And it obeys the same rule as every other field: fills a blank, never
+     overwrites what the hub already says. */
+  const deals = [{ id: 'd1', client: 'Pat Reed', ap: 500, carrier: 'Americo', policy: 'Eagle Premier', status: 'Issued' }];
+  const recs = [{ id: 'r1', client_name: 'Pat Reed', annual_premium: 500, sale_status: 'sale',
+                  selected_quote: { carrier: 'Americo', product: 'Eagle Select 3' } }];
+  const got = AS.plan({ records: recs, deals: deals });
+  t('a product the hub already has is not overwritten',
+    'policy' in ((got.fill[0] || {}).fields || {}), false);
+  t('it is reported instead', got.flags.filter(f => f.field === 'policy').length, 1);
+}
+
 console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
 process.exit(fail ? 1 : 0);
