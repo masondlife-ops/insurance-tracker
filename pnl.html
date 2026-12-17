@@ -409,6 +409,12 @@
   .pay-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 auto; }
   .pay-sub { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 0; overflow: hidden; }
   .pay-who { font-weight: 600; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Not a button -- this card has no controls and a pill that looked
+     pressable would invite a click that does nothing. flex: none so it keeps
+     its size while the name beside it truncates. */
+  .pay-tag { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .04em;
+             text-transform: uppercase; padding: 2px 7px; border-radius: 999px;
+             background: var(--good-soft); color: var(--good); white-space: nowrap; }
   /* Takes the leftover width and clips inside it, so the carrier is what
      gives way on a narrow screen and the client name is what survives. Left
      to itself the carrier refused to shrink and ran straight into the
@@ -1462,12 +1468,19 @@
       rows.length + (rows.length === 1 ? " deal · " : " deals · ") +
       '<span class="amt-in">' + money(net) + "</span>";
 
+    var byId = dealsById();
+
     $("payingRows").innerHTML = rows.map(function (r) {
+      /* This card is what the month is EXPECTED to pay. A deal marked paid on
+         the Clients page has actually landed, and the difference between
+         those two is the whole reason to look at this list -- so say which. */
+      var deal = r.dealId ? byId[r.dealId] : null;
+      var tag = (deal && deal.paid) ? '<span class="pay-tag">Paid</span>' : "";
       var meta = r.carrier || "";
       if (r.applied > 0.005) meta += (meta ? " · " : "") + money(r.applied) + " to debt";
       return '<div class="pay-row">' +
         '<div class="pay-main">' +
-          '<div class="pay-who">' + esc(r.who) + "</div>" +
+          '<div class="pay-who">' + esc(r.who) + "</div>" + tag +
           '<div class="pay-sub">' +
             '<span class="pay-kind">' + esc(r.kinds.join(" + ")) + "</span>" +
             (meta ? '<span class="pay-meta">' + esc(meta) + "</span>" : "") +
