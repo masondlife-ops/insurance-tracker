@@ -42,7 +42,8 @@
      contradicts the decision that was just made, and a name is the field most
      likely to differ harmlessly between two systems. The hub's spelling
      stands; All Star's is not news. */
-  var FIELDS = ["carrier", "policy", "type", "ap", "monthly", "face", "date", "issuedDate", "status"];
+  var FIELDS = ["carrier", "policy", "policyNumber", "type", "ap", "monthly", "face",
+                "date", "issuedDate", "status"];
 
   function isTerminal(s) { return TERMINAL.indexOf(String(s || "")) >= 0; }
 
@@ -142,6 +143,11 @@
       client: (rec && rec.client_name) || "",
       carrier: q.carrier || "",
       policy: productOf(q),
+      /* The carrier's own number for the policy. Empty on every record seen
+         so far -- it is not a field this agent fills in over there -- but it
+         rides along in the list payload, so mapping it costs nothing and it
+         fills itself the day somebody does start typing it. */
+      policyNumber: (rec && rec.policy_number) || "",
       type: q.policy_type || "",
       ap: num(rec && rec.annual_premium),
       monthly: num(q.premium),

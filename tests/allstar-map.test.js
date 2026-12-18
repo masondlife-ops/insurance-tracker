@@ -256,5 +256,32 @@ console.log('13. the product name, whatever All Star ends up calling it');
     null);
 })();
 
+
+/* 15. The policy number. It rides along in the list payload at no cost, so
+   it is mapped even though this agent leaves it empty over there -- the day
+   somebody starts filling it in, it arrives without another deploy. */
+(function () {
+  const withNum = AS.mapRecord(rec({ policy_number: 'ABC-12345' }));
+  t('15a the carrier policy number comes across', withNum.policyNumber, 'ABC-12345');
+  t('15b absent means blank, not undefined', AS.mapRecord(rec({})).policyNumber, '');
+  t('15c and it is a field an import may fill', AS.FIELDS.indexOf('policyNumber') >= 0, true);
+
+  /* Blank-only, like everything else: a number already in the hub stands. */
+  const got = AS.plan({
+    records: [rec({ id: 'as-9', policy_number: 'FROM-ALLSTAR' })],
+    deals: [{ id: 'd9', allstarId: 'as-9', client: 'Ann Lee', ap: 540,
+              policyNumber: 'TYPED-BY-HAND' }]
+  });
+  t('15d a number already in the hub is never overwritten',
+    got.fill.some(f => f.fields && 'policyNumber' in f.fields), false);
+
+  const blankHub = AS.plan({
+    records: [rec({ id: 'as-10', policy_number: 'FROM-ALLSTAR' })],
+    deals: [{ id: 'd10', allstarId: 'as-10', client: 'Ann Lee', ap: 540, policyNumber: '' }]
+  });
+  t('15e but a blank one is filled',
+    blankHub.fill[0].fields.policyNumber, 'FROM-ALLSTAR');
+})();
+
 console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
 process.exit(fail ? 1 : 0);

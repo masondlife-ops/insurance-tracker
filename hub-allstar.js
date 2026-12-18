@@ -202,6 +202,7 @@
           id: HubStore.uid(),
           allstarId: m.allstarId || "",
           client: m.client || "", carrier: m.carrier || "", policy: productFor(m),
+          policyNumber: m.policyNumber || "",
           type: m.type || "", ap: m.ap || "", monthly: m.monthly || "", face: m.face || "",
           com: "", comBalance: "", lead: "",
           status: m.status || "Submitted",
