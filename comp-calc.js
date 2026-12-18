@@ -25,6 +25,20 @@
     if (!n) return null;
     var keys = Object.keys(global.COMP_CARRIERS || {});
     for (var i = 0; i < keys.length; i++) if (normKey(keys[i]) === n) return keys[i];
+
+    /* One company, many spellings. "MOO", "Corebridge Financial" and
+       "American-Amicable" are all real entries in a real book, and before
+       this they each produced no rates and an empty product list -- failing
+       silently, in two places at once.
+
+       Only ever resolves to a carrier the guide actually has; a company it
+       does not carry still returns null rather than being priced off
+       somebody else's table. Guarded because this file is also loaded on
+       pages that have no need of the alias table. */
+    if (global.CarrierAlias) {
+      var k = CarrierAlias.canonical(carrier, global.COMP_CARRIERS || {});
+      if (k) return k;
+    }
     return null;
   }
 

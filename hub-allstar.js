@@ -60,11 +60,26 @@
      product. The comp guide maps the other way, so the rate names it. NEW
      DEALS ONLY -- see allstar-product.js for why a blank on an existing deal
      is not an invitation. Ambiguous or unknown leaves it blank. */
+  /* The comp guide's own name for this carrier, where it has one. All Star
+     says "National Life Group" and the guide says "NLG"; storing theirs
+     leaves the deal unable to find its rates AND gives it an empty product
+     dropdown on the form, which is a silent failure in two places at once.
+
+     Where the guide has no entry for the company at all -- American Home
+     Life, Elco, Chubb -- this returns "" and All Star's spelling is kept as
+     it came. Nothing is invented. */
+  function carrierFor(m) {
+    var there = (m && m.carrier) || "";
+    if (!there || !global.CarrierAlias) return there;
+    return CarrierAlias.fromPage(there, global) || there;
+  }
+
   function productFor(m) {
     if (!global.AllStarProduct || !m || m.policy) return m && m.policy || "";
     var level = global.HubContract ? HubContract.get() : null;
     if (level == null || level === "") return "";
-    return AllStarProduct.fromPage(level, m.carrier, m.compPct, global) || "";
+    /* Looked up under the guide's name, not All Star's. */
+    return AllStarProduct.fromPage(level, carrierFor(m), m.compPct, global) || "";
   }
 
   function money(n) {
@@ -201,7 +216,7 @@
         s.deals.push({
           id: HubStore.uid(),
           allstarId: m.allstarId || "",
-          client: m.client || "", carrier: m.carrier || "", policy: productFor(m),
+          client: m.client || "", carrier: carrierFor(m), policy: productFor(m),
           policyNumber: m.policyNumber || "",
           type: m.type || "", ap: m.ap || "", monthly: m.monthly || "", face: m.face || "",
           com: "", comBalance: "", lead: "",
