@@ -58,13 +58,28 @@
     return normName(s).split(" ").filter(Boolean);
   }
 
+  /* The words that actually name the person. Two things get dropped:
+
+     A parenthetical note. "David Pruitt (Annamarie, grandson)" is a reminder
+     of who referred him, not part of his name, and it was enough on its own
+     to stop his deal linking and duplicate him.
+
+     A lone initial. "David M Pruitt" and "David Pruitt" are one man, but the
+     M is a word the other name does not contain, so the subset test failed.
+
+     Dropped for COMPARISON only -- nothing rewrites what either book stores. */
+  function nameWords(s) {
+    var bare = String(s || "").replace(/\([^)]*\)/g, " ");
+    return tokens(bare).filter(function (w) { return w.length > 1; });
+  }
+
   /* One name is the other, shorter. The two books are typed by hand into
      different boxes, so the same person is "Shelly" in one and "Shelly Smith"
      in the other, "Franklin Walker Jr" and "Franklin martell walker Jr". An
      exact match links neither, and a first import that links neither
      duplicates the entire book. */
   function nameFits(a, b) {
-    var x = tokens(a), y = tokens(b);
+    var x = nameWords(a), y = nameWords(b);
     if (!x.length || !y.length) return false;
     if (x[0] !== y[0]) return false;                 // never merge two people
     var small = x.length <= y.length ? x : y;
@@ -141,6 +156,17 @@
      has run; before that by name and premium together, because the first
      import meets a book that was typed in by hand and must LINK to it rather
      than duplicate every deal in it. */
+  /* Close enough to be the same policy. Proportional, because $12 apart on a
+     $1,300 premium is a revision and $12 apart on a $40 premium is a
+     different deal. Capped so a very large premium cannot drift far in
+     absolute terms. */
+  function apNear(a, b) {
+    if (a === null || b === null) return false;
+    if (a <= 0 || b <= 0) return false;
+    var gap = Math.abs(a - b), big = Math.max(a, b);
+    return gap <= Math.min(big * 0.02, 150);
+  }
+
   function findDeal(deals, mapped) {
     var i, d;
     for (i = 0; i < deals.length; i++) {
@@ -157,7 +183,18 @@
     for (i = 0; i < deals.length; i++) {
       d = deals[i];
       if (!d || d.allstarId) continue;              // already linked elsewhere
-      if (num(d.ap) === mapped.ap && nameFits(d.client, mapped.client)) hits.push(d);
+      if (!nameFits(d.client, mapped.client)) continue;
+      if (num(d.ap) === mapped.ap) { hits.push(d); continue; }
+
+      /* A near-miss on premium, corroborated. The two books are typed
+         separately and a premium gets revised between them -- one real deal
+         sat $1 a month apart and was duplicated for it. But "about the same
+         premium" is far too weak on its own, so it only counts when the
+         carrier or the written date agrees as well. Two independent facts
+         matching, with the name, is stronger evidence than a penny-perfect
+         premium alone. */
+      if (!apNear(num(d.ap), mapped.ap)) continue;
+      if (same(d.carrier, mapped.carrier) || same(d.date, mapped.date)) hits.push(d);
     }
     return hits.length === 1 ? hits[0] : null;
   }
@@ -220,6 +257,8 @@
     isTerminal: isTerminal,
     normName: normName,
     nameFits: nameFits,
+    nameWords: nameWords,
+    apNear: apNear,
     same: same,
     statusFrom: statusFrom,
     mapRecord: mapRecord,

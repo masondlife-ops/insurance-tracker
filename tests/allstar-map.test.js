@@ -206,5 +206,55 @@ console.log('13. the product name, whatever All Star ends up calling it');
   t('it is reported instead', got.flags.filter(f => f.field === 'policy').length, 1);
 }
 
+
+
+/* 14. The two duplicates Danny's first import created, 2026-12-17.
+   Each failed a different half of the old rule: David's premium matched to
+   the penny and his name did not, Rhonda's name matched exactly and her
+   premium was $12 a year out. Both are one real policy. */
+(function () {
+  var deals = [
+    { id: "a", client: "David M Pruitt", carrier: "NLG", ap: 600, date: "2026-11-01" },
+    { id: "b", client: "Rhonda Forrest", carrier: "Ethos", ap: 1342.8, date: "2026-10-09" }
+  ];
+
+  t("14a a middle initial and a parenthetical note still link",
+    AS.findDeal(deals, { allstarId: "x", client: "David Pruitt (Annamarie, grandson)",
+                         ap: 600, carrier: "National Life Group", date: "2026-11-05" }),
+    deals[0]);
+
+  t("14b a revised premium links when carrier and date agree",
+    AS.findDeal(deals, { allstarId: "y", client: "Rhonda Forrest",
+                         ap: 1354.8, carrier: "Ethos", date: "2026-10-09" }),
+    deals[1]);
+
+  /* The corroboration is load-bearing: same name, near premium, but nothing
+     else in common is NOT enough. */
+  t("14c a near premium alone does not link",
+    AS.findDeal([{ id: "c", client: "Rhonda Forrest", carrier: "Americo", ap: 1342.8,
+                   date: "2026-03-02" }],
+                { allstarId: "z", client: "Rhonda Forrest", ap: 1354.8,
+                  carrier: "Ethos", date: "2026-10-09" }),
+    null);
+
+  /* Two people who share a surname must never merge, however close. */
+  t("14d a shared surname never merges two people",
+    AS.findDeal([{ id: "d", client: "Mark Pritchett", carrier: "Americo", ap: 692.28,
+                   date: "2026-10-14" }],
+                { allstarId: "w", client: "Shirley Pritchett", ap: 692.28,
+                  carrier: "Americo", date: "2026-10-14" }),
+    null);
+
+  /* Husband and wife, same carrier, same day, premiums a few dollars apart --
+     the case the tolerance could plausibly ruin. Different first names, so
+     the name test refuses it before premium is consulted. */
+  t("14e spouses on the same day do not merge",
+    AS.findDeal([{ id: "e", client: "Ronald Nagdeman", carrier: "Americo", ap: 5619.24,
+                   date: "2026-12-02" }],
+                { allstarId: "v", client: "Linda K Nagdeman", ap: 5619.24,
+                   carrier: "Americo", date: "2026-12-02" }),
+    null);
+})();
+
 console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
 process.exit(fail ? 1 : 0);
